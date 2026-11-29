@@ -672,6 +672,19 @@ export async function seed({ referenceOnly = false, quiet = false, today = local
     await ins(db, "mri_protocols", { lineage_id: (await db.query("SELECT gen_random_uuid() AS u")).rows[0].u, version: 1, scanner_model: "Generic 1.5T", category: "BRAIN", name: "Educational reference – principles of brain MRI weighting",
       kind: "EDUCATIONAL_REFERENCE", clinical_indication: "Teaching use only – NOT an approved departmental protocol", special_instructions: "Educational content. Do not use to set up clinical examinations.", status: "DRAFT", created_by: users.supervisor });
 
+    // Simple booking fields (migration 004): renal test, preparation, implant checklist.
+    await db.query(`UPDATE appointments a SET renal_test_status='READY', renal_test_result='eGFR ' || pp.egfr_value, renal_test_date=pp.egfr_date
+      FROM patient_preparations pp WHERE pp.appointment_id=a.id AND a.contrast AND pp.egfr_value IS NOT NULL`);
+    await db.query(`UPDATE appointments SET renal_test_status='PENDING' WHERE contrast AND renal_test_status='NOT_REQUIRED' AND status='BOOKED'`);
+    await db.query(`UPDATE appointments SET prep_instructions_given = true, requested_by = referring_department || ' (demo)' WHERE random() < 0.8`);
+    await db.query(`UPDATE appointments a SET implant_declared='YES', implant_type=pi.device_name, implant_details=pi.anatomical_location,
+        implant_mr_status=CASE WHEN pi.safety_class IN ('MR_SAFE','MR_CONDITIONAL','MR_UNSAFE') THEN pi.safety_class ELSE 'UNKNOWN' END,
+        implant_verified=(pi.verification_status='VERIFIED'),
+        implant_compatible=CASE WHEN a.screening_status='CLEAR' THEN 'YES' WHEN pi.safety_class='MR_UNSAFE' THEN 'NO' ELSE NULL END,
+        implant_ready=(a.screening_status='CLEAR'), implant_checked_by=$1, implant_checked_at=a.created_at
+      FROM (SELECT DISTINCT ON (patient_id) * FROM patient_implants ORDER BY patient_id, created_at) pi
+      WHERE pi.patient_id=a.patient_id`, [users.mrso]);
+
     await db.query(`INSERT INTO audit_logs (action, details) VALUES ('system.seed', $1)`, [JSON.stringify({ demo: true, at: new Date().toISOString() })]);
     await db.query("COMMIT");
     log(`Demo data seeded for ${today}. Users (password '${DEMO_PASSWORD}'): ${Object.keys(users).join(", ")}`);

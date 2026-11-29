@@ -92,6 +92,31 @@ for (const [u, path] of Object.entries(landing)) {
   await ctx.close();
 }
 
+// 3b. Simple booking – patient details typed in, no prior registration
+{
+  const { ctx, page } = await login("receptionist1");
+  await page.goto(`${BASE}/appointments/new`);
+  const mrn = `E2E-${Date.now()}`;
+  await page.fill("#patientName", "Kofi E2E Typed");
+  await page.fill("#patientMrn", mrn);
+  await page.fill("#patientDob", "1979-07-14");
+  await page.selectOption("#patientSex", "MALE");
+  const exam = await page.$$eval("select[name=examTypeId] option", (os) => os.map((o) => ({ v: o.value, t: o.textContent })).find((o) => o.v && !/contrast/i.test(o.t))?.v);
+  await page.selectOption("select[name=examTypeId]", exam);
+  await page.fill("#requestedBy", "Outpatient clinic");
+  await page.check("input[name=prepInstructionsGiven]");
+  await page.selectOption("#implantDeclared", "YES");
+  await page.fill("#implantType", "Knee replacement");
+  const d = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+  await page.fill("input[name=date]", d);
+  await page.fill("input[name=time]", "03:15");
+  await Promise.all([page.waitForURL(/\/appointments\/[0-9a-f-]{36}$/, { timeout: 30000 }), page.click("button[type=submit]:has-text('Book')")]);
+  const t = await page.textContent("body");
+  check(t.includes(mrn) && /Outpatient clinic/.test(t), "appointment booked from typed patient details (no registration step)");
+  check(/Implant checklist/.test(t) && /scanning locked/i.test(t), "declared implant shows the checklist and locks scanning");
+  await ctx.close();
+}
+
 // 4. Exports and sign-out
 {
   const { ctx, page } = await login("supervisor");

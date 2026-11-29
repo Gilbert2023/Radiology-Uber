@@ -42,7 +42,8 @@ export function WorkTable({ rows, showNames, waitAlert, columns = ["slot", "pati
                 {has("exam") && <td><span>{r.exam_name}</span><span className="ml-1 inline-flex gap-0.5 align-middle">
                   {r.contrast && <Syringe className="h-3.5 w-3.5 text-violet-600" aria-label="Contrast" />}
                   {r.priority !== "ROUTINE" && <Zap className={clsx("h-3.5 w-3.5", r.priority === "EMERGENCY" ? "text-red-600" : "text-orange-500")} aria-label={r.priority} />}
-                  {r.implant_count > 0 && <Cpu className="h-3.5 w-3.5 text-amber-600" aria-label="Implant on record" />}</span>
+                  {r.implant_count > 0 && <Cpu className={`h-3.5 w-3.5 ${r.implant_ready ? "text-green-600" : "text-amber-600"}`} aria-label={r.implant_ready ? "Implant – ready to proceed" : "Implant – check outstanding"} />}
+                  {r.renal_test_status === "PENDING" && <span className="rounded bg-red-50 px-1 text-[10px] font-semibold text-red-700 ring-1 ring-red-200" title="Renal function test pending">Renal pending</span>}</span>
                   <div className="text-xs text-slate-500">{r.scanner_name}</div></td>}
                 {has("radiographer") && <td>{r.radiographer_name ?? "—"}</td>}
                 {has("arrival") && <td className="tabular-nums">{fmtTime(r.arrived_at)}</td>}

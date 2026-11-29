@@ -49,12 +49,29 @@ export async function recomputeStatus(db: Db, apptId: string, actor: Actor) {
 // ---------------------------------------------------------------------------
 // Stage 1 – Appointment booking
 // ---------------------------------------------------------------------------
+const optEnum = <T extends [string, ...string[]]>(vals: T, dflt: T[number]) =>
+  z.preprocess((v) => (v === "" || v === null || v === undefined ? dflt : v), z.enum(vals));
 const apptSchema = z.object({
-  patientId: uuid,
+  // Either an existing patient, or the patient typed in directly (patients are registered on the main hospital platform).
+  patientId: optUuid,
+  patientName: optStr,
+  patientMrn: optStr,
+  patientDob: optDate,
+  patientSex: z.preprocess((v) => (v === "" || v === undefined ? null : v), z.enum(["MALE", "FEMALE", "OTHER", "UNKNOWN"]).nullable()),
+  patientPhone: optStr,
   examTypeId: uuid,
-  clinicalIndication: reqStr("Clinical indication"),
-  referringDoctor: reqStr("Referring doctor", 200),
-  referringDepartment: reqStr("Referring department", 200),
+  clinicalIndication: optStr,
+  referringDoctor: optStr,
+  referringDepartment: optStr,
+  requestedBy: optStr,
+  prepInstructionsGiven: bool,
+  prepInstructionsNote: optStr,
+  renalTestStatus: optEnum(["NOT_REQUIRED", "PENDING", "READY"], "NOT_REQUIRED"),
+  renalTestResult: optStr,
+  renalTestDate: optDate,
+  implantDeclared: optEnum(["NO", "YES", "UNKNOWN"], "NO"),
+  implantType: optStr,
+  implantDetails: optStr,
   patientType: z.enum(["OUTPATIENT", "INPATIENT", "EMERGENCY"]).default("OUTPATIENT"),
   contrast: bool,
   priority: z.enum(["ROUTINE", "URGENT", "EMERGENCY"]),
@@ -102,27 +119,71 @@ function mapPgConflict(e: any): never {
   throw e;
 }
 
+type ParsedAppt = z.output<typeof apptSchema>;
+
+function checkBookingDetails(d: ParsedAppt) {
+  if (d.contrast && d.renalTestStatus === "NOT_REQUIRED")
+    throw new DomainError("This is a contrast examination: record the renal function test as Pending or Ready.");
+  if (d.renalTestStatus === "READY" && !d.renalTestResult)
+    throw new DomainError("Enter the renal function result (e.g. eGFR 85) when it is marked Ready.");
+  if (d.implantDeclared === "YES" && !d.implantType) throw new DomainError("Enter the type of implant declared.");
+}
+const bookingDetailValues = (d: ParsedAppt) => [d.requestedBy, d.prepInstructionsGiven, d.prepInstructionsNote, d.renalTestStatus,
+  d.renalTestResult, d.renalTestStatus === "NOT_REQUIRED" ? null : d.renalTestDate, d.implantDeclared,
+  d.implantDeclared === "NO" ? null : d.implantType, d.implantDeclared === "NO" ? null : d.implantDetails];
+
+/**
+ * Patients are registered on the hospital's main platform, so staff type the patient details at booking.
+ * The patient number (MRN) is the key: an existing number is re-used only if the name and date of birth match,
+ * so two different patients can never be merged by a typing error.
+ */
+async function resolvePatient(db: Db, actor: Actor, d: ParsedAppt): Promise<string> {
+  if (d.patientId) {
+    const p = await one(`SELECT id FROM patients WHERE id = $1`, [d.patientId], db);
+    if (!p) throw new NotFoundError("Patient");
+    return p.id;
+  }
+  if (!d.patientName || !d.patientMrn || !d.patientDob || !d.patientSex)
+    throw new DomainError("Enter the patient's name, patient number, date of birth and sex.");
+  if (!/^[A-Za-z0-9\-/]{1,40}$/.test(d.patientMrn)) throw new DomainError("Patient number may contain letters, numbers, - and / only.");
+  if (d.patientDob > new Date().toISOString().slice(0, 10)) throw new DomainError("Date of birth cannot be in the future.");
+  const existing = await one(`SELECT id, full_name, dob::text AS dob, similarity_name(full_name, $3) AS similar FROM patients WHERE hospital_id = $1 AND mrn = $2`,
+    [actor.hospitalId, d.patientMrn, d.patientName], db);
+  if (existing) {
+    if (existing.dob !== d.patientDob || !(existing.similar || existing.full_name.toLowerCase() === d.patientName.toLowerCase()))
+      throw new DomainError(`Patient number ${d.patientMrn} is already recorded for ${existing.full_name} (born ${existing.dob}). Check the number, name and date of birth.`, "DUPLICATE");
+    if (d.patientPhone) await q(`UPDATE patients SET phone = $2, updated_at = now() WHERE id = $1`, [existing.id, d.patientPhone], db);
+    return existing.id;
+  }
+  const p = await one(`INSERT INTO patients (hospital_id, mrn, full_name, dob, sex, phone, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+    [actor.hospitalId, d.patientMrn, d.patientName, d.patientDob, d.patientSex, d.patientPhone, actor.userId], db);
+  await audit(db, actor, "patient.create", "patient", p!.id, { mrn: d.patientMrn, via: "booking" });
+  return p!.id;
+}
+
 export async function createAppointment(actor: Actor, input: AppointmentInput) {
   assertCan(actor, "appointments.manage");
   const d = parse(apptSchema, input);
+  checkBookingDetails(d);
   return txAs(actor, async (db) => {
-    const patient = await one(`SELECT id FROM patients WHERE id = $1`, [d.patientId], db);
-    if (!patient) throw new NotFoundError("Patient");
+    d.patientId = await resolvePatient(db, actor, d);
     const exam = await one(`SELECT * FROM exam_types WHERE id = $1 AND is_active`, [d.examTypeId], db);
     if (!exam) throw new DomainError("Selected examination is not available.");
     const duration = d.durationMin ?? exam.default_duration_min;
     if (duration < 5 || duration > 240) throw new DomainError("Duration must be between 5 and 240 minutes.");
     const start = zonedToUtc(d.date, d.time);
     const end = new Date(start.getTime() + duration * 60000);
-    await checkSlot(db, { scannerId: d.scannerId, patientId: d.patientId, start, end, radiographerId: d.radiographerId, priority: d.priority, date: d.date });
+    await checkSlot(db, { scannerId: d.scannerId, patientId: d.patientId!, start, end, radiographerId: d.radiographerId, priority: d.priority, date: d.date });
     const seq = (await one<{ n: number }>(`SELECT nextval('accession_seq') AS n`, [], db))!.n;
     const accession = `MR${d.date.slice(2, 4)}${String(seq).padStart(6, "0")}`;
     const row = await one(
       `INSERT INTO appointments (hospital_id, accession_no, patient_id, exam_type_id, body_region, clinical_indication, referring_doctor,
-         referring_department, patient_type, contrast, priority, preferred_date, scheduled_start, scheduled_end, scanner_id, radiographer_id, notes, booked_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
+         referring_department, patient_type, contrast, priority, preferred_date, scheduled_start, scheduled_end, scanner_id, radiographer_id, notes, booked_by,
+         requested_by, prep_instructions_given, prep_instructions_note, renal_test_status, renal_test_result, renal_test_date, implant_declared, implant_type, implant_details)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27) RETURNING *`,
       [actor.hospitalId, accession, d.patientId, d.examTypeId, d.bodyRegion || exam.body_region, d.clinicalIndication, d.referringDoctor,
-        d.referringDepartment, d.patientType, d.contrast, d.priority, d.preferredDate, start, end, d.scannerId, d.radiographerId, d.notes, actor.userId], db,
+        d.referringDepartment, d.patientType, d.contrast, d.priority, d.preferredDate, start, end, d.scannerId, d.radiographerId, d.notes, actor.userId,
+        ...bookingDetailValues(d)], db,
     ).catch(mapPgConflict);
     await event(db, row!.id, null, "BOOKED", "BOOKED", actor);
     await audit(db, actor, "appointment.create", "appointment", row!.id, { accession, start, scanner: d.scannerId });
@@ -133,8 +194,10 @@ export async function createAppointment(actor: Actor, input: AppointmentInput) {
 export async function updateAppointment(actor: Actor, id: string, input: AppointmentInput, reason?: string | null) {
   assertCan(actor, "appointments.manage");
   const d = parse(apptSchema, input);
+  checkBookingDetails(d);
   return txAs(actor, async (db) => {
     const a = await lockAppt(db, id);
+    if (!d.patientId) d.patientId = a.patient_id;
     if (["SCANNING", "SCANNED", "COMPLETED", "INCOMPLETE", "CANCELLED", "NO_SHOW"].includes(a.status))
       throw new DomainError(`Appointment cannot be edited in status ${a.status}.`);
     const exam = await one(`SELECT * FROM exam_types WHERE id = $1`, [d.examTypeId], db);
@@ -149,9 +212,11 @@ export async function updateAppointment(actor: Actor, id: string, input: Appoint
     await q(
       `UPDATE appointments SET exam_type_id=$2, body_region=$3, clinical_indication=$4, referring_doctor=$5, referring_department=$6, patient_type=$7,
          contrast=$8, priority=$9, preferred_date=$10, scheduled_start=$11, scheduled_end=$12, scanner_id=$13, radiographer_id=$14, notes=$15,
-         reschedule_count = reschedule_count + $16, updated_at = now() WHERE id = $1`,
+         reschedule_count = reschedule_count + $16, requested_by=$17, prep_instructions_given=$18, prep_instructions_note=$19, renal_test_status=$20,
+         renal_test_result=$21, renal_test_date=$22, implant_declared=$23, implant_type=$24, implant_details=$25,
+         implant_ready = CASE WHEN $23 = 'NO' THEN false ELSE implant_ready END, updated_at = now() WHERE id = $1`,
       [id, d.examTypeId, d.bodyRegion || exam.body_region, d.clinicalIndication, d.referringDoctor, d.referringDepartment, d.patientType, d.contrast,
-        d.priority, d.preferredDate, start, end, d.scannerId, d.radiographerId, d.notes, timeChanged ? 1 : 0], db,
+        d.priority, d.preferredDate, start, end, d.scannerId, d.radiographerId, d.notes, timeChanged ? 1 : 0, ...bookingDetailValues(d)], db,
     ).catch(mapPgConflict);
     if (timeChanged) await event(db, id, a.status, a.status, "RESCHEDULED", actor, reason ?? `Moved from ${new Date(a.scheduled_start).toISOString()}`);
     await audit(db, actor, timeChanged ? "appointment.reschedule" : "appointment.update", "appointment", id, { from: a.scheduled_start, to: start, reason });
@@ -168,6 +233,9 @@ export async function rescheduleAppointment(actor: Actor, id: string, input: { d
     referringDepartment: a.referring_department, patientType: a.patient_type, contrast: a.contrast, priority: a.priority,
     preferredDate: a.preferred_date, date: input.date, time: input.time, durationMin: duration, scannerId: input.scannerId || a.scanner_id,
     radiographerId: a.radiographer_id, bodyRegion: a.body_region, notes: a.notes,
+    requestedBy: a.requested_by, prepInstructionsGiven: a.prep_instructions_given, prepInstructionsNote: a.prep_instructions_note,
+    renalTestStatus: a.renal_test_status, renalTestResult: a.renal_test_result, renalTestDate: a.renal_test_date,
+    implantDeclared: a.implant_declared, implantType: a.implant_type, implantDetails: a.implant_details,
   } as any, input.reason || null);
 }
 
@@ -310,10 +378,13 @@ export async function evaluateClearance(db: Db | undefined, apptId: string): Pro
        FROM appointments a JOIN patient_implants pi ON pi.patient_id = a.patient_id AND pi.is_present
        LEFT JOIN implant_assessments ia ON ia.implant_id = pi.id AND ia.appointment_id = a.id
       WHERE a.id = $1 ORDER BY pi.created_at`, [apptId], db);
+  const appt = await one(`SELECT implant_declared, implant_ready FROM appointments WHERE id = $1`, [apptId], db);
   const ev: ClearanceEvaluation = {
     allAnswered: false, unanswered: [], hazards: [], implantDeclared: false, pregnancyRelevant: false, pregnancyIssue: null,
     implants: implants as any, unresolvedImplants: [], routineEligible: false, blockers: [], warnings: [],
   };
+  if (appt && appt.implant_declared !== "NO" && !appt.implant_ready)
+    ev.blockers.push(`Implant ${appt.implant_declared === "YES" ? "declared" : "status unknown"}: complete the implant checklist and confirm "ready to proceed".`);
   if (!s) { ev.blockers.push("Safety screening has not been recorded."); return ev; }
   const answers = s.answers || {};
   for (const qq of SCREENING_QUESTIONS) {
@@ -334,7 +405,7 @@ export async function evaluateClearance(db: Db | undefined, apptId: string): Pro
       ev.warnings.push("Pregnancy is possible/confirmed – requires authorised MR safety decision with documented justification.");
     }
   }
-  if (ev.implantDeclared && implants.length === 0)
+  if (ev.implantDeclared && implants.length === 0 && !appt?.implant_ready)
     ev.blockers.push("An implant/device/foreign body was declared but no implant record exists – register it in the Implant Registry.");
   for (const im of implants) {
     if (!im.decision || im.decision === "PENDING") ev.unresolvedImplants.push(`${im.device_name}: exam-specific assessment pending`);
@@ -344,7 +415,7 @@ export async function evaluateClearance(db: Db | undefined, apptId: string): Pro
     if (im.verification_status !== "VERIFIED") ev.warnings.push(`${im.device_name}: device verification is ${im.verification_status.replace(/_/g, " ").toLowerCase()}.`);
   }
   if (ev.unresolvedImplants.length) ev.blockers.push(...ev.unresolvedImplants);
-  ev.routineEligible = ev.allAnswered && ev.hazards.length === 0 && implants.length === 0 && !ev.pregnancyIssue;
+  ev.routineEligible = ev.allAnswered && ev.hazards.length === 0 && implants.length === 0 && !ev.pregnancyIssue && appt?.implant_declared === "NO";
   return ev;
 }
 
@@ -527,6 +598,8 @@ export async function startScan(actor: Actor, apptId: string, input: { radiograp
     // Defence in depth: re-check the safety evaluation at the moment of scanning.
     const ev = await evaluateClearance(db, apptId);
     if (ev.unresolvedImplants.length) throw new DomainError(`Scanning is blocked: ${ev.unresolvedImplants.join("; ")}`, "SAFETY_BLOCK");
+    if (a.implant_declared !== "NO" && !a.implant_ready)
+      throw new DomainError("Scanning is blocked: the implant checklist has not been confirmed as ready to proceed.", "SAFETY_BLOCK");
     const scanner = await one(`SELECT * FROM scanners WHERE id = $1 FOR UPDATE`, [a.scanner_id], db);
     if (scanner.status !== "AVAILABLE") throw new DomainError(`${scanner.name} is currently ${scanner.status.replace(/_/g, " ").toLowerCase()}.`);
     const busy = await one(`SELECT accession_no FROM appointments WHERE scanner_id = $1 AND status = 'SCANNING' AND id <> $2`, [a.scanner_id, apptId], db);
@@ -665,10 +738,10 @@ export async function getJourney(apptId: string) {
   const appt = await one(
     `SELECT a.*, p.full_name, p.mrn, p.dob::text AS dob, p.sex, p.phone, p.weight_kg AS patient_weight, e.name AS exam_name, e.code AS exam_code,
             s.name AS scanner_name, s.field_strength_t, s.model AS scanner_model, st.full_name AS radiographer_name,
-            ub.full_name AS booked_by_name, ua.full_name AS arrival_by_name
+            ub.full_name AS booked_by_name, ua.full_name AS arrival_by_name, uic.full_name AS implant_checked_by_name
        FROM appointments a JOIN patients p ON p.id = a.patient_id JOIN exam_types e ON e.id = a.exam_type_id
        JOIN scanners s ON s.id = a.scanner_id LEFT JOIN staff st ON st.id = a.radiographer_id
-       LEFT JOIN users ub ON ub.id = a.booked_by LEFT JOIN users ua ON ua.id = a.arrival_received_by
+       LEFT JOIN users ub ON ub.id = a.booked_by LEFT JOIN users ua ON ua.id = a.arrival_received_by LEFT JOIN users uic ON uic.id = a.implant_checked_by
       WHERE a.id = $1`, [apptId]);
   if (!appt) return null;
   const [screening, prep, scan, pacs, events, assessments, contrast] = await Promise.all([
@@ -689,4 +762,53 @@ export async function getJourney(apptId: string) {
         WHERE ca.appointment_id = $1 ORDER BY administered_at`, [apptId]),
   ]);
   return { appt, screening, prep, scan, pacs, events, assessments, contrast };
+}
+
+// ---------------------------------------------------------------------------
+// Simple implant checklist on the appointment (the detailed registry remains available)
+// ---------------------------------------------------------------------------
+const implantCheckSchema = z.object({
+  implantDeclared: z.enum(["NO", "YES", "UNKNOWN"]),
+  implantType: optStr,
+  implantDetails: optStr,
+  mrStatus: z.preprocess((v) => (v === "" || v === undefined ? null : v), z.enum(["MR_SAFE", "MR_CONDITIONAL", "MR_UNSAFE", "UNKNOWN"]).nullable()),
+  verified: bool,
+  compatible: z.preprocess((v) => (v === "" || v === undefined ? null : v), z.enum(["YES", "NO", "UNKNOWN"]).nullable()),
+  ready: bool,
+  notes: optStr,
+});
+
+export async function saveImplantCheck(actor: Actor, apptId: string, input: z.input<typeof implantCheckSchema>) {
+  assertAny(actor, "implants.manage", "screening.record", "implants.assess", "safety.clear");
+  const d = parse(implantCheckSchema, input);
+  if (d.implantDeclared === "YES" && !d.implantType) throw new DomainError("Enter the type of implant.");
+  if (d.ready && d.implantDeclared !== "NO") {
+    if (!can(actor, "implants.assess") && !can(actor, "safety.clear"))
+      throw new ForbiddenError("Only authorised MR safety personnel (or the MRI Supervisor) can confirm an implant is ready to proceed.");
+    if (d.mrStatus === "MR_UNSAFE") throw new DomainError("An MR Unsafe device cannot be marked ready to proceed.", "SAFETY_BLOCK");
+    if (!d.mrStatus) throw new DomainError("Record the implant's MR status before confirming ready to proceed.");
+    if (!d.verified) throw new DomainError("The implant must be verified before it can be marked ready to proceed.");
+    if (d.compatible !== "YES") throw new DomainError("Confirm the implant is compatible with the 1.5T scanner before marking ready to proceed.", "SAFETY_BLOCK");
+    if ((d.mrStatus === "UNKNOWN" || d.implantDeclared === "UNKNOWN") && (!d.notes || d.notes.trim().length < 30))
+      throw new DomainError("Implant status is unknown: record a documented justification (at least 30 characters) to proceed.");
+  }
+  return txAs(actor, async (db) => {
+    const a = await lockAppt(db, apptId);
+    if (["SCANNING", "SCANNED", "COMPLETED", "INCOMPLETE", "CANCELLED", "NO_SHOW"].includes(a.status))
+      throw new DomainError("The implant checklist can only be changed before scanning starts.");
+    const none = d.implantDeclared === "NO";
+    await q(`UPDATE appointments SET implant_declared=$2, implant_type=$3, implant_details=$4, implant_mr_status=$5, implant_verified=$6,
+               implant_compatible=$7, implant_ready=$8, implant_notes=$9, implant_checked_by=$10, implant_checked_at=now(), updated_at=now() WHERE id=$1`,
+      [apptId, d.implantDeclared, none ? null : d.implantType, none ? null : d.implantDetails, none ? null : d.mrStatus, none ? false : d.verified,
+        none ? null : d.compatible, none ? false : d.ready, d.notes, actor.userId], db);
+    // Withdrawing "ready to proceed" after safety clearance re-opens the safety decision.
+    if (a.screening_status === "CLEAR" && a.implant_ready && !d.ready && !none) {
+      await q(`UPDATE safety_screenings SET status='PENDING', decision_by=NULL, decision_at=NULL WHERE appointment_id=$1`, [apptId], db);
+      await q(`UPDATE appointments SET screening_status='PENDING' WHERE id=$1`, [apptId], db);
+      await recomputeStatus(db, apptId, actor);
+    }
+    await event(db, apptId, a.status, a.status, "IMPLANT_CHECK", actor,
+      none ? "No implant" : `${d.implantType ?? "Implant"} – ${d.ready ? "ready to proceed" : "not yet ready"}`);
+    await audit(db, actor, "appointment.implant_check", "appointment", apptId, { declared: d.implantDeclared, ready: d.ready });
+  });
 }
