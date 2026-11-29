@@ -11,18 +11,10 @@ export const NAV: NavGroup[] = [
   { label: "Patient Management", items: [
     { label: "MRI Appointment Scheduling", href: "/appointments", icon: "CalendarDays", any: ["appointments.view"] },
     { label: "Appointment Audit Trail", href: "/appointments/audit", icon: "ScrollText", any: ["appointments.audit", "admin.audit"], noHome: true },
-    { label: "Patient Registration", href: "/patients", icon: "UserPlus", any: ["patients.view"] },
-    { label: "Patient Worklist", href: "/worklist", icon: "ClipboardList", any: ["appointments.view"] },
     { label: "Patient Arrival & Tracking", href: "/arrivals", icon: "DoorOpen", any: ["arrival.record"] },
     { label: "MRI Safety Screening", href: "/screening", icon: "ShieldCheck", any: ["screening.view"] },
     { label: "Patient Preparation", href: "/preparation", icon: "ListChecks", any: ["prep.manage", "prep.protocols.manage"] },
     { label: "MRI Implant & Device Registry", href: "/implants", icon: "Cpu", any: ["implants.view"] },
-  ] },
-  { label: "MRI Operations", items: [
-    { label: "Daily Examination Register", href: "/register", icon: "BookOpen", any: ["scanning.perform", "pacs.view", "analytics.view"] },
-    { label: "MRI Protocol Library", href: "/protocols", icon: "Layers", any: ["protocols.view"] },
-    { label: "Scanning Activity Log", href: "/scanning", icon: "ScanLine", any: ["scanning.perform", "pacs.view"] },
-    { label: "PACS Upload Tracking", href: "/pacs", icon: "UploadCloud", any: ["pacs.view"] },
   ] },
   { label: "Departmental Operations", items: [
     { label: "Contrast Media Management", href: "/contrast", icon: "Droplets", any: ["contrast.view"] },
