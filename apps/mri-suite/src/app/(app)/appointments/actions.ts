@@ -55,6 +55,12 @@ export const assessImplantAction: A = async (_, fd) => runAction(async (actor) =
   return "Implant assessment recorded.";
 }, [...paths, "/implants"]);
 
+export const implantCheckAction: A = async (_, fd) => runAction(async (actor) => {
+  const o = formToObject(fd);
+  await wf.saveImplantCheck(actor, o.id, o as any);
+  return o.ready === "on" ? "Implant checklist saved – ready to proceed." : "Implant checklist saved.";
+}, paths);
+
 export const prepAction: A = async (_, fd) => runAction(async (actor) => {
   const o = formToObject(fd);
   const checklist: Record<string, boolean> = {};

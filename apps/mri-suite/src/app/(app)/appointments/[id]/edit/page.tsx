@@ -24,7 +24,10 @@ export default async function EditAppointment({ params }: { params: Promise<{ id
         patient={{ id: a.patient_id, mrn: a.mrn, full_name: a.full_name, dob: a.dob, sex: a.sex }} submitLabel="Save changes"
         initial={{ id, examTypeId: a.exam_type_id, bodyRegion: a.body_region, contrast: a.contrast, clinicalIndication: a.clinical_indication, referringDoctor: a.referring_doctor,
           referringDepartment: a.referring_department, patientType: a.patient_type, priority: a.priority, preferredDate: a.preferred_date, date: localDate(a.scheduled_start),
-          time: localTime(a.scheduled_start), durationMin: String(duration), scannerId: a.scanner_id, radiographerId: a.radiographer_id, notes: a.notes }} />
+          time: localTime(a.scheduled_start), durationMin: String(duration), scannerId: a.scanner_id, radiographerId: a.radiographer_id, notes: a.notes,
+          requestedBy: a.requested_by, prepInstructionsGiven: a.prep_instructions_given, prepInstructionsNote: a.prep_instructions_note,
+          renalTestStatus: a.renal_test_status, renalTestResult: a.renal_test_result, renalTestDate: a.renal_test_date,
+          implantDeclared: a.implant_declared, implantType: a.implant_type, implantDetails: a.implant_details }} />
     </div>
   );
 }

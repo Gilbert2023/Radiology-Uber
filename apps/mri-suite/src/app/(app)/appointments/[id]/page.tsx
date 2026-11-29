@@ -20,7 +20,7 @@ import {
 import { displayStatus, journeyIndex } from "@/lib/status";
 import { fmtDateTime, fmtTime, fmtDate, fmtMinutes, minutesBetween, ageFromDob, toLocalInput, localDate, localTime } from "@/lib/time";
 import {
-  arrivalAction, cancelAction, noShowAction, screeningAction, screeningDecisionAction, assessImplantAction, prepAction, startScanAction,
+  arrivalAction, cancelAction, noShowAction, implantCheckAction, screeningAction, screeningDecisionAction, assessImplantAction, prepAction, startScanAction,
   endScanAction, scanDetailsAction, pacsStatusAction, pacsConfirmAction, rescheduleAction,
 } from "../actions";
 import { administerContrastAction } from "../../contrast/actions";
@@ -129,7 +129,12 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
               ["Examination", a.exam_name], ["Body region", BODY_REGIONS[a.body_region] ?? a.body_region], ["Patient type", labelize(a.patient_type)],
               ["Scheduled", `${fmtDateTime(a.scheduled_start)}–${fmtTime(a.scheduled_end)}`], ["Scanner", `${a.scanner_name} (${a.field_strength_t}T)`], ["Radiographer", a.radiographer_name ?? "Not assigned"],
               ["Referring doctor", a.referring_doctor], ["Referring department", a.referring_department], ["Booked by", `${a.booked_by_name ?? "—"} · ${fmtDateTime(a.created_at)}`],
-              ["Clinical indication", a.clinical_indication], ["Preferred date", fmtDate(a.preferred_date)], ["Reminder", a.reminder_at ? `${fmtDateTime(a.reminder_at)}${a.reminder_note ? ` – ${a.reminder_note}` : ""}` : "Not recorded"],
+              ["Clinical indication", a.clinical_indication || "—"], ["Preferred date", fmtDate(a.preferred_date)], ["Reminder", a.reminder_at ? `${fmtDateTime(a.reminder_at)}${a.reminder_note ? ` – ${a.reminder_note}` : ""}` : "Not recorded"],
+              ["Requested by / on behalf of", a.requested_by || "—"],
+              ["Preparation instructions given", a.prep_instructions_given ? <span key="pg" className="font-semibold text-green-700">Yes{a.prep_instructions_note ? ` – ${a.prep_instructions_note}` : ""}</span> : <span key="pg" className="text-amber-700">No</span>],
+              ["Renal function test", a.renal_test_status === "NOT_REQUIRED" ? "Not required" : a.renal_test_status === "READY"
+                ? <span key="rt" className="font-semibold text-green-700">Ready – {a.renal_test_result}{a.renal_test_date ? ` (${fmtDate(a.renal_test_date)})` : ""}</span>
+                : <span key="rt" className="font-semibold text-red-600">Pending – result not yet available</span>],
               ...(a.notes ? [["Notes", a.notes] as [string, string]] : []), ...(a.reschedule_count ? [["Rescheduled", `${a.reschedule_count}×`] as [string, string]] : []),
             ]} />
             {a.status === "BOOKED" && has("appointments.manage") && (
@@ -163,6 +168,46 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
                 <div className="md:col-span-3"><SubmitButton className="btn-accent"><DoorOpen className="h-4 w-4" />Record arrival</SubmitButton></div>
               </ActionForm>
             ) : <p className="text-sm text-slate-500">{terminal ? "Not applicable." : "Awaiting arrival."}</p>}
+          </Card>
+
+          {/* Simple implant checklist */}
+          <Card id="implant-check" title="Implant checklist" icon={Cpu}
+            actions={a.implant_declared === "NO" ? <Badge className="bg-green-100 text-green-800 ring-green-300">No implant declared</Badge>
+              : a.implant_ready ? <Badge className="bg-green-100 text-green-800 ring-green-300">Ready to proceed</Badge>
+              : <Badge className="bg-red-50 text-red-700 ring-red-300">Not yet ready – scanning locked</Badge>}>
+            {a.implant_checked_at && <p className="mb-3 text-xs text-slate-500">Last updated by {a.implant_checked_by_name ?? "—"} · {fmtDateTime(a.implant_checked_at)}</p>}
+            {(has("implants.manage") || has("screening.record") || has("implants.assess") || has("safety.clear")) && !["SCANNING", "SCANNED", "COMPLETED", "INCOMPLETE", "CANCELLED", "NO_SHOW"].includes(a.status) ? (
+              <ActionForm action={implantCheckAction} className="grid gap-3 md:grid-cols-3">
+                <input type="hidden" name="id" value={id} />
+                <div><label className="label">Implant / metal in body?</label>
+                  <select name="implantDeclared" className="input" defaultValue={a.implant_declared}><option value="NO">No</option><option value="YES">Yes</option><option value="UNKNOWN">Not sure</option></select></div>
+                <ShowWhen field="implantDeclared" values={["YES", "UNKNOWN"]}>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div><label className="label">Type of implant</label><input name="implantType" className="input" defaultValue={a.implant_type ?? ""} /></div>
+                    <div><label className="label">Details (location, make/model)</label><input name="implantDetails" className="input" defaultValue={a.implant_details ?? ""} /></div>
+                  </div>
+                </ShowWhen>
+                <ShowWhen field="implantDeclared" values={["YES", "UNKNOWN"]}>
+                  <div className="grid gap-3 md:grid-cols-3">
+                    <div><label className="label">MR status</label>
+                      <select name="mrStatus" className="input" defaultValue={a.implant_mr_status ?? ""}><option value="">—</option><option value="MR_SAFE">MR Safe</option><option value="MR_CONDITIONAL">MR Conditional</option><option value="MR_UNSAFE">MR Unsafe</option><option value="UNKNOWN">Unknown</option></select></div>
+                    <div><label className="label">Compatible with {a.field_strength_t}T scanner?</label>
+                      <select name="compatible" className="input" defaultValue={a.implant_compatible ?? ""}><option value="">—</option><option value="YES">Yes</option><option value="NO">No</option><option value="UNKNOWN">Unknown</option></select></div>
+                    <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" name="verified" defaultChecked={a.implant_verified} className="h-4 w-4" />Implant verified (card / documents / operative notes)</label>
+                  </div>
+                </ShowWhen>
+                <div className="md:col-span-3"><label className="label">Notes</label><input name="notes" className="input" defaultValue={a.implant_notes ?? ""} placeholder="Conditions to apply, who was consulted, justification if status unknown" /></div>
+                <ShowWhen field="implantDeclared" values={["YES", "UNKNOWN"]}>
+                  <label className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold has-[:checked]:border-green-400 has-[:checked]:bg-green-50">
+                    <input type="checkbox" name="ready" defaultChecked={a.implant_ready} className="h-4 w-4" />Ready to proceed with MRI
+                    <span className="font-normal text-slate-500">– MR safety personnel / Supervisor only</span></label>
+                </ShowWhen>
+                <div className="md:col-span-3"><SubmitButton>Save implant checklist</SubmitButton></div>
+              </ActionForm>
+            ) : (
+              <DL cols={3} items={[["Implant declared", labelize(a.implant_declared)], ["Type", a.implant_type], ["Details", a.implant_details], ["MR status", a.implant_mr_status ? labelize(a.implant_mr_status) : "—"],
+                ["Verified", a.implant_verified ? "Yes" : "No"], ["Compatible", a.implant_compatible ? labelize(a.implant_compatible) : "—"], ["Ready to proceed", a.implant_ready ? "Yes" : "No"], ["Notes", a.implant_notes]]} />
+            )}
           </Card>
 
           {/* Stage 3 */}

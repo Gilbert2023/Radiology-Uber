@@ -51,17 +51,31 @@ export function AppointmentForm({ action, examTypes, scanners, radiographers, in
   const [duration, setDuration] = useState<string>(initial.durationMin ?? "");
   const [contrast, setContrast] = useState<boolean>(!!initial.contrast);
   const [region, setRegion] = useState<string>(initial.bodyRegion ?? "");
+  const [renal, setRenal] = useState<string>(initial.renalTestStatus ?? (initial.contrast ? "PENDING" : "NOT_REQUIRED"));
+  const [implant, setImplant] = useState<string>(initial.implantDeclared ?? "NO");
+  const [prepGiven, setPrepGiven] = useState<boolean>(!!initial.prepInstructionsGiven);
+  // A contrast examination always needs the renal function test tracked.
+  const setContrastAndRenal = (c: boolean) => { setContrast(c); if (c && renal === "NOT_REQUIRED") setRenal("PENDING"); };
   const onExam = (id: string) => {
     setExamId(id);
     const e = examTypes.find((x) => x.id === id);
-    if (e) { setDuration(String(e.default_duration_min)); setContrast(e.contrast_default); setRegion(e.body_region); }
+    if (e) { setDuration(String(e.default_duration_min)); setContrastAndRenal(e.contrast_default); setRegion(e.body_region); }
   };
   return (
     <ActionForm action={action} className="space-y-5">
       {isEdit && <input type="hidden" name="id" value={initial.id} />}
       <fieldset className="card card-pad">
         <legend className="section-title px-1">Patient</legend>
-        {isEdit ? <><input type="hidden" name="patientId" value={patient!.id} /><div className="text-sm font-semibold">{patient!.full_name} <span className="font-normal text-slate-500">({patient!.mrn})</span></div></> : <PatientPicker initial={patient} />}
+        {isEdit ? <><input type="hidden" name="patientId" value={patient!.id} /><div className="text-sm font-semibold">{patient!.full_name} <span className="font-normal text-slate-500">({patient!.mrn})</span></div></> : (
+          <div className="grid gap-4 md:grid-cols-3">
+            <div className="md:col-span-2"><label className="label" htmlFor="patientName">Patient name *</label><input id="patientName" name="patientName" className="input" required defaultValue={patient?.full_name ?? ""} autoComplete="off" /></div>
+            <div><label className="label" htmlFor="patientMrn">Patient number *</label><input id="patientMrn" name="patientMrn" className="input" required defaultValue={patient?.mrn ?? ""} placeholder="Hospital number" autoComplete="off" /></div>
+            <div><label className="label" htmlFor="patientDob">Date of birth *</label><input id="patientDob" name="patientDob" type="date" className="input" required defaultValue={patient?.dob ?? ""} /></div>
+            <div><label className="label" htmlFor="patientSex">Sex *</label><select id="patientSex" name="patientSex" className="input" required defaultValue={patient?.sex ?? ""}><option value="" disabled>Select…</option><option value="FEMALE">Female</option><option value="MALE">Male</option><option value="OTHER">Other</option><option value="UNKNOWN">Unknown</option></select></div>
+            <div><label className="label" htmlFor="patientPhone">Phone</label><input id="patientPhone" name="patientPhone" className="input" placeholder="+233 …" /></div>
+            <p className="text-xs text-slate-500 md:col-span-3">Type the details from the hospital's main system. If the patient number already exists here, the same patient record is used; a different name or date of birth for that number is rejected so patients cannot be mixed up.</p>
+          </div>
+        )}
       </fieldset>
       <fieldset className="card card-pad grid gap-4 md:grid-cols-2">
         <legend className="section-title px-1">Examination request</legend>
@@ -77,16 +91,43 @@ export function AppointmentForm({ action, examTypes, scanners, radiographers, in
             <option value="">(from examination)</option>{Object.entries(regions).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select></div>
         <div className="flex items-end gap-4">
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="contrast" checked={contrast} onChange={(e) => setContrast(e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-accent-600" /> Contrast-enhanced</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="contrast" checked={contrast} onChange={(e) => setContrastAndRenal(e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-accent-600" /> Contrast-enhanced</label>
         </div>
-        <div className="md:col-span-2"><label className="label">Clinical indication *</label><textarea name="clinicalIndication" className="input" rows={2} required defaultValue={initial.clinicalIndication} /></div>
-        <div><label className="label">Referring doctor *</label><input name="referringDoctor" className="input" required defaultValue={initial.referringDoctor} /></div>
-        <div><label className="label">Referring department *</label><input name="referringDepartment" className="input" required defaultValue={initial.referringDepartment} list="depts" />
+        <div className="md:col-span-2"><label className="label">Clinical indication</label><textarea name="clinicalIndication" className="input" rows={2} defaultValue={initial.clinicalIndication ?? ""} /></div>
+        <div><label className="label">Referring doctor</label><input name="referringDoctor" className="input" defaultValue={initial.referringDoctor ?? ""} /></div>
+        <div><label className="label">Referring department</label><input name="referringDepartment" className="input" defaultValue={initial.referringDepartment ?? ""} list="depts" />
           <datalist id="depts">{["Neurology", "Orthopaedics", "General Surgery", "Internal Medicine", "Obstetrics & Gynaecology", "Urology", "Cardiology", "ENT", "Emergency Department", "Oncology", "Family Medicine", "Gastroenterology"].map((d) => <option key={d} value={d} />)}</datalist></div>
         <div><label className="label">Patient type</label>
           <select name="patientType" className="input" defaultValue={initial.patientType ?? "OUTPATIENT"}><option value="OUTPATIENT">Outpatient</option><option value="INPATIENT">Inpatient</option><option value="EMERGENCY">Emergency</option></select></div>
         <div><label className="label">Priority *</label>
           <select name="priority" className="input" defaultValue={initial.priority ?? "ROUTINE"}><option value="ROUTINE">Routine</option><option value="URGENT">Urgent</option><option value="EMERGENCY">Emergency</option></select></div>
+      </fieldset>
+      <fieldset className="card card-pad grid gap-4 md:grid-cols-3">
+        <legend className="section-title px-1">Before the appointment</legend>
+        <div className="md:col-span-3"><label className="label" htmlFor="requestedBy">Requested by / booked on behalf of</label>
+          <input id="requestedBy" name="requestedBy" className="input" defaultValue={initial.requestedBy ?? ""} placeholder="e.g. ward nurse, referring clinic, phone call from patient" />
+          <p className="mt-1 text-xs text-slate-500">Your own name is recorded automatically as the person who scheduled it.</p></div>
+        <label className="flex items-center gap-2 self-start text-sm"><input type="checkbox" name="prepInstructionsGiven" checked={prepGiven} onChange={(e) => setPrepGiven(e.target.checked)} className="h-4 w-4" />Preparation instructions given to patient</label>
+        <div className="md:col-span-2"><label className="label" htmlFor="prepInstructionsNote">Preparation note</label><input id="prepInstructionsNote" name="prepInstructionsNote" className="input" defaultValue={initial.prepInstructionsNote ?? ""} placeholder="e.g. fast 4 hours, bring previous scans" /></div>
+        <div><label className="label" htmlFor="renalTestStatus">Renal function test{contrast ? " *" : ""}</label>
+          <select id="renalTestStatus" name="renalTestStatus" className="input" value={renal} onChange={(e) => setRenal(e.target.value)}>
+            <option value="NOT_REQUIRED" disabled={contrast}>Not required</option><option value="PENDING">Pending – result not yet available</option><option value="READY">Ready – result available</option>
+          </select>{contrast && <p className="mt-1 text-xs text-slate-500">Required for contrast examinations.</p>}</div>
+        {renal !== "NOT_REQUIRED" && <>
+          <div><label className="label" htmlFor="renalTestResult">Result{renal === "READY" ? " *" : ""}</label><input id="renalTestResult" name="renalTestResult" className="input" defaultValue={initial.renalTestResult ?? ""} placeholder="e.g. eGFR 85 / creatinine 80" /></div>
+          <div><label className="label" htmlFor="renalTestDate">Test date</label><input id="renalTestDate" name="renalTestDate" type="date" className="input" defaultValue={initial.renalTestDate ?? ""} /></div>
+        </>}
+        {renal === "NOT_REQUIRED" && <div className="md:col-span-2" />}
+        <div><label className="label" htmlFor="implantDeclared">Implant / metal in body?</label>
+          <select id="implantDeclared" name="implantDeclared" className="input" value={implant} onChange={(e) => setImplant(e.target.value)}>
+            <option value="NO">No</option><option value="YES">Yes</option><option value="UNKNOWN">Not sure</option>
+          </select></div>
+        {implant !== "NO" ? <>
+          <div><label className="label" htmlFor="implantType">Type of implant{implant === "YES" ? " *" : ""}</label><input id="implantType" name="implantType" className="input" list="implantTypes" defaultValue={initial.implantType ?? ""} />
+            <datalist id="implantTypes">{["Pacemaker / ICD", "Cochlear implant", "Neurostimulator", "Aneurysm clip", "Vascular stent", "Heart valve", "Joint replacement (hip/knee/shoulder)", "Plates and screws", "Spinal fixation", "Dental implant", "Insulin pump", "IUD", "Metal fragment / foreign body", "Other"].map((t) => <option key={t} value={t} />)}</datalist></div>
+          <div><label className="label" htmlFor="implantDetails">Details</label><input id="implantDetails" name="implantDetails" className="input" defaultValue={initial.implantDetails ?? ""} placeholder="Where, when, make/model if known" /></div>
+          <p className="text-xs text-amber-700 md:col-span-3">Scanning stays locked until the implant checklist on the appointment is completed and marked “ready to proceed” by MR safety personnel.</p>
+        </> : <div className="md:col-span-2" />}
       </fieldset>
       <fieldset className="card card-pad grid gap-4 md:grid-cols-3">
         <legend className="section-title px-1">Scheduling</legend>

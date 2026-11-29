@@ -24,7 +24,7 @@ async function clearedContrastExam(name: string) {
   const rec = await actor("receptionist1"), rad = await actor("radiographer1");
   const sc = await testScanner(name);
   const s = nowSlot(-5);
-  const a = await wf.createAppointment(rec, { patientId: (await newPatient()).id, examTypeId: (await examType("BRAINC")).id, scannerId: sc.id, date: s.date, time: s.time, clinicalIndication: "x", referringDoctor: "d", referringDepartment: "n", priority: "EMERGENCY", contrast: "on" } as any);
+  const a = await wf.createAppointment(rec, { patientId: (await newPatient()).id, examTypeId: (await examType("BRAINC")).id, scannerId: sc.id, date: s.date, time: s.time, clinicalIndication: "x", referringDoctor: "d", referringDepartment: "n", priority: "EMERGENCY", contrast: "on", renalTestStatus: "PENDING" } as any);
   await wf.recordArrival(rec, a.id, { identityVerified: "on", identityMethod: "Name + DOB" });
   await wf.saveScreening(rad, a.id, { answers: allNo(), pregnancyStatus: "NOT_APPLICABLE" } as any);
   await wf.decideScreening(rad, a.id, { decision: "CLEAR", notes: "" });
@@ -56,7 +56,7 @@ describe("Contrast media", () => {
   test("contrast cannot be given before safety clearance", async () => {
     const rec = await actor("receptionist1"), nurse = await actor("nurse1");
     const s = nowSlot(-3);
-    const a = await wf.createAppointment(rec, { patientId: (await newPatient()).id, examTypeId: (await examType("BRAINC")).id, scannerId: (await testScanner("TEST contrast 2")).id, date: s.date, time: s.time, clinicalIndication: "x", referringDoctor: "d", referringDepartment: "n", priority: "EMERGENCY" } as any);
+    const a = await wf.createAppointment(rec, { patientId: (await newPatient()).id, examTypeId: (await examType("BRAINC")).id, scannerId: (await testScanner("TEST contrast 2")).id, date: s.date, time: s.time, clinicalIndication: "x", referringDoctor: "d", referringDepartment: "n", priority: "EMERGENCY", renalTestStatus: "PENDING" } as any);
     await wf.recordArrival(rec, a.id, { identityVerified: "on", identityMethod: "x" });
     const b = await one(`SELECT id FROM contrast_batches WHERE current_stock > 10 AND expiry_date > current_date LIMIT 1`);
     await rejects(ops.administerContrast(nurse, { appointmentId: a.id, batchId: b.id, doseMl: "5", route: "IV_HAND" } as any), /before MRI safety clearance/);

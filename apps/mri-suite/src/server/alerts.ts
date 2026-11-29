@@ -15,10 +15,16 @@ export async function computeAlerts(opts: { mask?: boolean } = {}): Promise<Aler
   const who = (r: any) => (opts.mask ? `${r.mrn?.slice(-4) ? "MRN …" + String(r.mrn).slice(-4) : "Patient"}` : `${r.full_name} (${r.mrn})`);
 
   const active = await q(
-    `SELECT a.id, a.accession_no, a.status, a.screening_status, a.prep_status, a.arrived_at, a.scheduled_start, p.full_name, p.mrn, e.name AS exam
+    `SELECT a.id, a.accession_no, a.status, a.screening_status, a.prep_status, a.arrived_at, a.scheduled_start, a.renal_test_status, a.implant_declared, a.implant_ready, p.full_name, p.mrn, e.name AS exam
        FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN exam_types e ON e.id=a.exam_type_id
       WHERE a.scheduled_start >= $1 AND a.scheduled_start < $2 AND a.status IN ('BOOKED','ARRIVED','SCREENING','PREPARATION','CLEARED')`, [dayStart, dayEnd]);
   for (const r of active) {
+    if (r.renal_test_status === "PENDING")
+      alerts.push({ id: `renal-${r.id}`, severity: "warning", category: "Renal function test pending", title: `${who(r)} renal function result not ready`,
+        detail: `${r.exam} (contrast) at ${fmtTime(r.scheduled_start)}`, href: `/appointments/${r.id}/edit` });
+    if (r.implant_declared !== "NO" && !r.implant_ready)
+      alerts.push({ id: `impl-${r.id}`, severity: "warning", category: "Implant check outstanding", title: `${who(r)} implant not yet cleared to proceed`,
+        detail: `${r.exam} at ${fmtTime(r.scheduled_start)} – scanning locked`, href: `/appointments/${r.id}#implant-check` });
     if (r.status === "BOOKED" && minutesBetween(r.scheduled_start) > s.lateGraceMinutes)
       alerts.push({ id: `overdue-${r.id}`, severity: "warning", category: "Overdue appointment", title: `${who(r)} not yet arrived`,
         detail: `${r.exam} booked ${fmtTime(r.scheduled_start)} – ${fmtMinutes(minutesBetween(r.scheduled_start))} overdue`, href: `/appointments/${r.id}` });

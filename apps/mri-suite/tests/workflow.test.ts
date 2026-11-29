@@ -84,7 +84,7 @@ async function arrivedToday(scannerName: string, patientOverrides?: { sex: strin
   const ex = await examType(examCode);
   const p = await newPatient(patientOverrides?.sex, patientOverrides?.dob);
   const s = nowSlot(-5);
-  const a = await wf.createAppointment(rec, base(p.id, ex.id, sc.id, s.date, s.time, { priority: "EMERGENCY", contrast }) as any);
+  const a = await wf.createAppointment(rec, base(p.id, ex.id, sc.id, s.date, s.time, { priority: "EMERGENCY", contrast, ...(contrast ? { renalTestStatus: "PENDING" } : {}) }) as any);
   await rejects(wf.recordArrival(rec, a.id, { identityVerified: "", identityMethod: "Name + DOB" }), /identity must be verified/);
   await wf.recordArrival(rec, a.id, { identityVerified: "on", identityMethod: "Name + DOB + MRN" });
   return { a, p, sc, rec };
@@ -274,5 +274,59 @@ describe("Automatic appointment audit trail", () => {
     assert.equal((await one(`SELECT count(*)::int AS n FROM appointment_audit WHERE appointment_id=$1`, [a.id])).n, 2, "no-op updates are not logged");
     await assert.rejects(q(`UPDATE appointment_audit SET changed_by_name='x' WHERE appointment_id=$1`, [a.id]), /append-only/);
     await assert.rejects(q(`DELETE FROM appointment_audit WHERE appointment_id=$1`, [a.id]), /append-only/);
+  });
+});
+
+describe("Simple booking (details typed from the main hospital system)", () => {
+  const typed = (mrn: string, extra: Record<string, unknown> = {}) => ({ patientName: "Ama Typed Mensah", patientMrn: mrn, patientDob: "1985-03-02", patientSex: "FEMALE", ...extra });
+
+  test("books without prior registration; same patient number reuses the record; a mismatch is rejected", async () => {
+    const rec = await actor("receptionist1");
+    const sc = await testScanner("TEST simple booking"); const ex = await examType("BRAIN");
+    const day = nextOperatingDay(); const mrn = `TYPED-${Date.now()}`;
+    const a = await wf.createAppointment(rec, { ...typed(mrn), examTypeId: ex.id, scannerId: sc.id, date: day, time: "10:00", priority: "ROUTINE",
+      requestedBy: "Ward 3 nurse", prepInstructionsGiven: "on", prepInstructionsNote: "Remove jewellery" } as any);
+    const row = await one(`SELECT a.requested_by, a.prep_instructions_given, a.booked_by, p.mrn, p.full_name FROM appointments a JOIN patients p ON p.id=a.patient_id WHERE a.id=$1`, [a.id]);
+    assert.equal(row.mrn, mrn); assert.equal(row.requested_by, "Ward 3 nurse"); assert.equal(row.prep_instructions_given, true); assert.equal(row.booked_by, rec.userId);
+    const b = await wf.createAppointment(rec, { ...typed(mrn), examTypeId: ex.id, scannerId: sc.id, date: day, time: "11:00", priority: "ROUTINE" } as any);
+    assert.equal(b.patient_id, a.patient_id);
+    await rejects(wf.createAppointment(rec, { ...typed(mrn, { patientDob: "1990-01-01" }), examTypeId: ex.id, scannerId: sc.id, date: day, time: "12:00", priority: "ROUTINE" } as any), /date of birth|different/i);
+    await rejects(wf.createAppointment(rec, { patientName: "No Number", examTypeId: ex.id, scannerId: sc.id, date: day, time: "13:00", priority: "ROUTINE" } as any), /number|required/i);
+  });
+
+  test("contrast exams need the renal function test tracked; Ready needs a result", async () => {
+    const rec = await actor("receptionist1");
+    const sc = await testScanner("TEST renal"); const ex = await examType("BRAINC"); const day = nextOperatingDay();
+    const p = await newPatient();
+    const b = (extra: Record<string, unknown>, time: string) => ({ patientId: p.id, examTypeId: ex.id, scannerId: sc.id, date: day, time, priority: "ROUTINE", contrast: "on", ...extra });
+    await rejects(wf.createAppointment(rec, b({}, "09:00") as any), /renal function test/);
+    await rejects(wf.createAppointment(rec, b({ renalTestStatus: "READY" }, "09:00") as any), /result/i);
+    const a = await wf.createAppointment(rec, b({ renalTestStatus: "READY", renalTestResult: "eGFR 92", renalTestDate: day }, "09:00") as any);
+    assert.equal((await one(`SELECT renal_test_status FROM appointments WHERE id=$1`, [a.id])).renal_test_status, "READY");
+  });
+
+  test("declared implant locks scanning until MR safety marks it ready to proceed", async () => {
+    const { a, rec } = await arrivedToday("TEST implant checklist");
+    const rad = await actor("radiographer1"), mrso = await actor("mrso"), nurse = await actor("nurse1");
+    await rejects(wf.saveImplantCheck(rec, a.id, { implantDeclared: "YES", implantType: "Knee" } as any), /./, ForbiddenError);
+    await rejects(wf.saveImplantCheck(rad, a.id, { implantDeclared: "YES", implantType: "Knee", mrStatus: "MR_CONDITIONAL", compatible: "YES", verified: "on", ready: "on" } as any), /./, ForbiddenError);
+    await wf.saveImplantCheck(rad, a.id, { implantDeclared: "YES", implantType: "Knee replacement", mrStatus: "MR_CONDITIONAL", compatible: "YES", verified: "on" } as any);
+    await wf.saveScreening(rad, a.id, { answers: allNo(), pregnancyStatus: "NOT_APPLICABLE" } as any);
+    await rejects(wf.decideScreening(rad, a.id, { decision: "CLEAR", notes: "" }), /implant|ready/i);
+    // Ready requires verification + compatibility, and MR safety permission.
+    await rejects(wf.saveImplantCheck(mrso, a.id, { implantDeclared: "YES", implantType: "Knee replacement", mrStatus: "MR_CONDITIONAL", compatible: "UNKNOWN", verified: "on", ready: "on" } as any), /compatible/i);
+    await rejects(wf.saveImplantCheck(mrso, a.id, { implantDeclared: "YES", implantType: "Pacemaker", mrStatus: "MR_UNSAFE", compatible: "YES", verified: "on", ready: "on" } as any), /unsafe/i);
+    await wf.saveImplantCheck(mrso, a.id, { implantDeclared: "YES", implantType: "Knee replacement", mrStatus: "MR_CONDITIONAL", compatible: "YES", verified: "on", ready: "on", notes: "Within 1.5T conditions" } as any);
+    const row = await one(`SELECT implant_ready, implant_checked_by FROM appointments WHERE id=$1`, [a.id]);
+    assert.equal(row.implant_ready, true); assert.equal(row.implant_checked_by, mrso.userId);
+    await wf.decideScreening(mrso, a.id, { decision: "CLEAR", notes: "Implant checklist complete" });
+    await wf.savePreparation(nurse, a.id, { complete: "1", metalRemoved: "on", gownChanged: "on", checklist: { procedure_explained: true, hearing_protection: true } } as any);
+    // Withdrawing readiness after clearance re-locks scanning.
+    await wf.saveImplantCheck(mrso, a.id, { implantDeclared: "YES", implantType: "Knee replacement", mrStatus: "MR_CONDITIONAL", compatible: "YES", verified: "on", notes: "Card details doubtful" } as any);
+    await assert.rejects(wf.startScan(rad, a.id, {}));
+    const trail = await q(`SELECT changed_by_name FROM appointment_audit WHERE appointment_id=$1 AND changed_fields ? 'implant_ready'`, [a.id]);
+    assert.ok(trail.length >= 2, "implant readiness changes are in the appointment audit trail");
+    const evs = await q(`SELECT event FROM workflow_events WHERE appointment_id=$1 AND event='IMPLANT_CHECK'`, [a.id]);
+    assert.ok(evs.length >= 3);
   });
 });

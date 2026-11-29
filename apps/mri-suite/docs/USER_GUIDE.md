@@ -10,7 +10,7 @@ Safety pending (orange), In preparation (violet), Cleared (green), Scanning (ind
 PACS (sky), Completed (dark green), Incomplete (rose), Cancelled (grey), No-show, Delayed (red).
 
 ## Receptionist
-1. **Patient Registration** – search first; register only if not found. Duplicate MRNs are blocked and similar name + date of birth are flagged.
+1. **Booking (no registration step)** – *New MRI appointment*: type the patient name, patient number, date of birth and sex from the hospital's main system. If the number already exists the same record is reused; a different name/date of birth for that number is rejected. Then fill *Before the appointment*: requested by / on behalf of (your own name is recorded automatically), preparation instructions given, renal function test (required as Pending or Ready for contrast exams; Ready needs the result), and whether the patient has an implant (type required if Yes).
 2. **Appointment Scheduling** – *New MRI appointment*, or click an empty slot in the Day view. Choosing the examination fills duration, region and contrast defaults. Conflicts and out-of-hours routine bookings are rejected with an explanation. Use *Edit* or *Quick reschedule* on the appointment page; cancellations need a reason.
 3. **Reminder calls** – the calendar's right panel lists tomorrow's patients; log the outcome of each call (SMS is not connected).
 4. **Patient Arrival** – confirm two identifiers, tick *ID verified*, *Record arrival*. The patient then appears on the worklist and waiting time starts. Mark no-shows after the slot time.
@@ -18,6 +18,7 @@ PACS (sky), Completed (dark green), Incomplete (rose), Cancelled (grey), No-show
 ## MRI Radiographer
 - **Worklist / Command Centre** – each row shows the next step. Open the patient to work through the stages.
 - **Safety screening** – answer every question (details required for Yes/Unsure), record pregnancy status where requested, save. If all answers are negative and no implant is on record you may *Clear for MRI*; otherwise refer to MR safety personnel. *Not cleared* blocks scanning.
+- **Implant checklist** – on the appointment page: implant type, MR status, verified, compatible with the 1.5T scanner. Only MR safety personnel / Supervisor can tick *Ready to proceed*; until then scanning is locked.
 - **Implants** – if declared, use *Register implant/device* from the screening section. Record only documented information; leave the class *Unknown* if not documented.
 - **Scanning** – *Start scan* (only possible when cleared and prepared, and the scanner is available). *End scan* records completion, repeats, additional sequences and modifications; an incomplete exam needs a reason.
 - **PACS** – update the upload status as you send images (failures need a reason and corrective action). After checking images are visible in PACS, *Confirm images in PACS* – this completes the examination. Failed/pending uploads stay on the PACS exceptions list until resolved.
