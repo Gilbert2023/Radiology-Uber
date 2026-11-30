@@ -15,7 +15,7 @@ export async function computeAlerts(opts: { mask?: boolean } = {}): Promise<Aler
   const who = (r: any) => (opts.mask ? `${r.mrn?.slice(-4) ? "MRN …" + String(r.mrn).slice(-4) : "Patient"}` : `${r.full_name} (${r.mrn})`);
 
   const active = await q(
-    `SELECT a.id, a.accession_no, a.status, a.screening_status, a.prep_status, a.arrived_at, a.scheduled_start, a.renal_test_status, a.implant_declared, a.implant_ready, p.full_name, p.mrn, e.name AS exam
+    `SELECT a.id, a.accession_no, a.status, a.screening_status, a.prep_status, a.arrived_at, a.scheduled_start, a.renal_test_status, a.implant_declared, a.implant_ready, p.full_name, p.mrn, exam_label(a.exam_type_id, a.additional_exam_type_ids) AS exam
        FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN exam_types e ON e.id=a.exam_type_id
       WHERE a.scheduled_start >= $1 AND a.scheduled_start < $2 AND a.status IN ('BOOKED','ARRIVED','SCREENING','PREPARATION','CLEARED')`, [dayStart, dayEnd]);
   for (const r of active) {

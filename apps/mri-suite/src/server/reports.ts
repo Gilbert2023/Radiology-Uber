@@ -1,9 +1,11 @@
 // Report builders produce a format-neutral structure rendered to branded PDF or Excel.
 import { q } from "@/lib/db";
 import { examVolume, utilisation, waitingTimes, pacsKpis, qualitySafety, staffWorkload, DEFINITIONS, type Period } from "./analytics";
-import { BODY_REGIONS, INCIDENT_CATEGORIES, labelize } from "@/lib/constants";
+import { BODY_REGIONS, INCIDENT_CATEGORIES, labelize, regionsLabel } from "@/lib/constants";
 import { fmtDate, fmtDateTime, fmtMinutes, fmtTime, minutesBetween, zonedToUtc, dayBounds, ageFromDob } from "@/lib/time";
 import type { Permission } from "@/lib/rbac";
+import { surveyStats } from "./services/survey";
+import { ALL_ITEMS, SURVEY_DOMAINS, SURVEY_VERSION } from "@/lib/survey";
 import { getAppointmentAudit, loadLookups, describeChanges, headline, actorLabel } from "./appointmentAudit";
 
 export interface Section { heading: string; kpis?: [string, string | number][]; table?: { columns: string[]; rows: (string | number | null)[][] }; note?: string }
@@ -24,6 +26,7 @@ export const REPORTS: Record<string, { label: string; perm: Permission[]; build:
   volume: { label: "Examination volume report", perm: ["analytics.view"], build: volumeReport },
   appointments: { label: "Appointment list", perm: ["appointments.view"], build: appointmentList },
   appointment_audit: { label: "Appointment audit trail", perm: ["appointments.audit", "admin.audit"], build: appointmentAuditReport },
+  survey: { label: "Patient satisfaction survey", perm: ["feedback.view"], build: surveyReport },
 };
 
 const period = (p: Period) => `${fmtDate(p.from)} – ${fmtDate(new Date(zonedToUtc(p.to).getTime() - 1))}`;
@@ -53,17 +56,17 @@ async function departmental(p: Period): Promise<Report> {
 async function register(p: Period & { date?: string }): Promise<Report> {
   const date = p.date ?? p.from;
   const [s, e] = dayBounds(date);
-  const rows = await q(`SELECT a.accession_no, a.status, a.patient_type, a.contrast, a.referring_department, p.full_name, p.mrn, p.dob::text AS dob, p.sex, e.name AS exam, a.body_region, st.full_name AS rad, sr.started_at, sr.ended_at, pu.status AS pacs
+  const rows = await q(`SELECT a.accession_no, a.status, a.patient_type, a.contrast, a.referring_department, p.full_name, p.mrn, p.dob::text AS dob, p.sex, exam_label(a.exam_type_id, a.additional_exam_type_ids) AS exam, a.body_region, a.body_regions, st.full_name AS rad, sr.started_at, sr.ended_at, pu.status AS pacs
       FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN exam_types e ON e.id=a.exam_type_id LEFT JOIN staff st ON st.id=a.radiographer_id LEFT JOIN scan_records sr ON sr.appointment_id=a.id LEFT JOIN pacs_uploads pu ON pu.appointment_id=a.id
       WHERE a.scheduled_start >= $1 AND a.scheduled_start < $2 ORDER BY a.scheduled_start`, [s, e]);
   return { title: "Daily MRI Examination Register", subtitle: fmtDate(date), confidential: true, sections: [{ heading: `${rows.length} appointment(s)`, table: {
     columns: ["Accession", "Patient", "MRN", "Age/Sex", "Examination", "Region", "C+", "Referrer", "Radiographer", "Scan", "PACS", "Status"],
-    rows: rows.map((r) => [r.accession_no, r.full_name, r.mrn, `${ageFromDob(r.dob)}/${r.sex[0]}`, r.exam, BODY_REGIONS[r.body_region], r.contrast ? "Yes" : "", r.referring_department, r.rad, r.started_at ? `${fmtTime(r.started_at)}–${fmtTime(r.ended_at)}` : "", labelize(r.pacs), labelize(r.status)]) } }] };
+    rows: rows.map((r) => [r.accession_no, r.full_name, r.mrn, `${ageFromDob(r.dob)}/${r.sex[0]}`, r.exam, regionsLabel(r.body_regions, r.body_region), r.contrast ? "Yes" : "", r.referring_department, r.rad, r.started_at ? `${fmtTime(r.started_at)}–${fmtTime(r.ended_at)}` : "", labelize(r.pacs), labelize(r.status)]) } }] };
 }
 
 async function pacsReport(p: Period): Promise<Report> {
   const k = await pacsKpis(p);
-  const ex = await q(`SELECT a.accession_no, e.name AS exam, sr.ended_at, pu.status, pu.failure_reason, pu.corrective_action, st.full_name FROM pacs_uploads pu JOIN appointments a ON a.id=pu.appointment_id JOIN exam_types e ON e.id=a.exam_type_id
+  const ex = await q(`SELECT a.accession_no, exam_label(a.exam_type_id, a.additional_exam_type_ids) AS exam, sr.ended_at, pu.status, pu.failure_reason, pu.corrective_action, st.full_name FROM pacs_uploads pu JOIN appointments a ON a.id=pu.appointment_id JOIN exam_types e ON e.id=a.exam_type_id
       JOIN scan_records sr ON sr.id=pu.scan_record_id JOIN staff st ON st.id=sr.radiographer_id WHERE pu.status <> 'SUCCESSFULLY_UPLOADED' OR pu.verification_status <> 'VERIFIED' ORDER BY sr.ended_at`);
   return { title: "PACS Upload Performance Report", subtitle: period(p), sections: [
     { heading: "Key indicators", note: "Statuses recorded by manual staff confirmation – PACS integration not connected.", kpis: [["Completed examinations", k.completedExams], ["Successfully uploaded", k.success], ["Confirmed", k.verified], ["Failed", k.failed], ["Pending", k.pending], ["Requires investigation", k.investigation], ["Success rate", pct(k.successRate)], ["Failure rate", pct(k.failureRate)], ["Avg scan → upload", fmtMinutes(k.avg_minutes)]] },
@@ -134,7 +137,7 @@ async function volumeReport(p: Period): Promise<Report> {
 async function appointmentList(p: Period & { date?: string }): Promise<Report> {
   const date = p.date ?? p.from;
   const [s, e] = dayBounds(date);
-  const rows = await q(`SELECT a.scheduled_start, a.accession_no, p.full_name, p.mrn, p.phone, e.name AS exam, a.priority, a.contrast, a.status FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN exam_types e ON e.id=a.exam_type_id
+  const rows = await q(`SELECT a.scheduled_start, a.accession_no, p.full_name, p.mrn, p.phone, exam_label(a.exam_type_id, a.additional_exam_type_ids) AS exam, a.priority, a.contrast, a.status FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN exam_types e ON e.id=a.exam_type_id
       WHERE a.scheduled_start >= $1 AND a.scheduled_start < $2 AND a.status <> 'CANCELLED' ORDER BY a.scheduled_start`, [s, e]);
   return { title: "MRI Appointment List", subtitle: fmtDate(date), confidential: true, sections: [{ heading: `${rows.length} appointment(s)`, table: { columns: ["Time", "Accession", "Patient", "MRN", "Phone", "Examination", "Priority", "Contrast", "Status"],
     rows: rows.map((r) => [fmtTime(r.scheduled_start), r.accession_no, r.full_name, r.mrn, r.phone, r.exam, labelize(r.priority), r.contrast ? "Yes" : "", labelize(r.status)]) } }] };
@@ -149,4 +152,16 @@ async function appointmentAuditReport(p: Period & { sp?: Record<string, string> 
     table: { columns: ["Date/time", "Accession", "Patient", "Action", "By", "Changes"],
       rows: rows.map((r) => { const ch = describeChanges(r, lk); return [fmtDateTime(r.at), r.accession_no, r.mrn ? (mask ? r.mrn : `${r.full_name} (${r.mrn})`) : "", headline(r, ch), actorLabel(r),
         ch.map((c) => (r.operation === "UPDATED" ? `${c.label}: ${c.from} → ${c.to}` : `${c.label}: ${c.to}`)).join("; ")]; }) } }] };
+}
+
+async function surveyReport(p: Period): Promise<Report> {
+  const s = await surveyStats(p.from, p.to);
+  const f2 = (v: number | null) => (v === null ? "—" : v.toFixed(2));
+  return { title: "MRI Patient Satisfaction Survey", subtitle: `${period(p)} · ${SURVEY_VERSION}`, sections: [
+    { heading: "Summary", kpis: [["Responses", s.responses], ["Overall rating (1–5)", f2(s.overallMean)], ["Rated very good / excellent", pct(s.satisfiedPct)], ["Net Promoter Score", s.nps ?? "—"]],
+      note: "Agreement items: 5 = strongly agree … 1 = strongly disagree; % agree = agree or strongly agree. NPS = % scoring 9–10 minus % scoring 0–6. Draft instrument – not yet validated." },
+    { heading: "By domain", table: { columns: ["Domain", "Mean (1–5)"], rows: SURVEY_DOMAINS.map((d) => [d.title, f2(s.domains.find((x) => x.key === d.key)?.mean ?? null)]) } },
+    { heading: "By statement", table: { columns: ["Statement", "Answers", "Mean (1–5)", "% agree"], rows: s.items.map((i) => [ALL_ITEMS.find((x) => x.key === i.key)!.text, i.n, f2(i.mean), pct(i.agreePct)]) } },
+    { heading: "Comments", table: { columns: ["Received", "Overall", "What we did well", "What we could do better"], rows: s.comments.map((c) => [fmtDateTime(c.at), c.overall ?? "", c.liked, c.improve]) } },
+  ] };
 }

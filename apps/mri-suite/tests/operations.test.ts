@@ -56,10 +56,34 @@ describe("Contrast media", () => {
   test("contrast cannot be given before safety clearance", async () => {
     const rec = await actor("receptionist1"), nurse = await actor("nurse1");
     const s = nowSlot(-3);
-    const a = await wf.createAppointment(rec, { patientId: (await newPatient()).id, examTypeId: (await examType("BRAINC")).id, scannerId: (await testScanner("TEST contrast 2")).id, date: s.date, time: s.time, clinicalIndication: "x", referringDoctor: "d", referringDepartment: "n", priority: "EMERGENCY", renalTestStatus: "PENDING" } as any);
+    const a = await wf.createAppointment(rec, { patientId: (await newPatient()).id, examTypeId: (await examType("BRAINC")).id, scannerId: (await testScanner("TEST contrast 2")).id, date: s.date, time: s.time, clinicalIndication: "x", referringDoctor: "d", referringDepartment: "n", priority: "EMERGENCY", contrast: "on", renalTestStatus: "PENDING" } as any);
     await wf.recordArrival(rec, a.id, { identityVerified: "on", identityMethod: "x" });
     const b = await one(`SELECT id FROM contrast_batches WHERE current_stock > 10 AND expiry_date > current_date LIMIT 1`);
     await rejects(ops.administerContrast(nurse, { appointmentId: a.id, batchId: b.id, doseMl: "5", route: "IV_HAND" } as any), /before MRI safety clearance/);
+  });
+});
+
+describe("Contrast documented during / after scanning", () => {
+  test("no contrast planned: documentation is closed until marked as needed; prep does not need eGFR or cannula", async () => {
+    const rec = await actor("receptionist1"), rad = await actor("radiographer1"), nurse = await actor("nurse1");
+    const s = nowSlot(-5);
+    const a = await wf.createAppointment(rec, { patientId: (await newPatient()).id, examTypeId: (await examType("BRAIN")).id, scannerId: (await testScanner("TEST contrast later")).id, date: s.date, time: s.time, priority: "EMERGENCY" } as any);
+    await wf.recordArrival(rec, a.id, { identityVerified: "on", identityMethod: "Name + DOB" });
+    await wf.saveScreening(rad, a.id, { answers: allNo(), pregnancyStatus: "NOT_APPLICABLE" } as any);
+    await wf.decideScreening(rad, a.id, { decision: "CLEAR", notes: "" });
+    await wf.savePreparation(nurse, a.id, { complete: "1", metalRemoved: "on", gownChanged: "on", checklist: { procedure_explained: true, hearing_protection: true } } as any);
+    await wf.startScan(rad, a.id, {});
+    const b = await one(`SELECT id FROM contrast_batches WHERE current_stock > 10 AND expiry_date > current_date LIMIT 1`);
+    await rejects(ops.administerContrast(nurse, { appointmentId: a.id, batchId: b.id, doseMl: "5", route: "IV_INJECTOR" } as any), /not marked as needing contrast/);
+    await rejects(wf.markContrastRequired(rec, a.id), /contrast.administer/, ForbiddenError);
+    await wf.markContrastRequired(rad, a.id);
+    const row = await one(`SELECT contrast, renal_test_status FROM appointments WHERE id=$1`, [a.id]);
+    assert.equal(row.contrast, true); assert.equal(row.renal_test_status, "PENDING");
+    await ops.administerContrast(nurse, { appointmentId: a.id, batchId: b.id, doseMl: "5", route: "IV_INJECTOR" } as any);
+    await wf.endScan(rad, a.id, { completionStatus: "COMPLETE" } as any);
+    // still documentable after the scan
+    await ops.administerContrast(nurse, { appointmentId: a.id, batchId: b.id, doseMl: "2", route: "IV_HAND" } as any);
+    assert.equal((await one(`SELECT count(*)::int AS n FROM contrast_administrations WHERE appointment_id=$1`, [a.id])).n, 2);
   });
 });
 

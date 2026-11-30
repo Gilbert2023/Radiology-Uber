@@ -46,21 +46,30 @@ export function AppointmentForm({ action, examTypes, scanners, radiographers, in
   action: (p: ActionResult | null, fd: FormData) => Promise<ActionResult>; examTypes: Opt[]; scanners: Opt[]; radiographers: Opt[];
   initial: Record<string, any>; patient?: Patient | null; submitLabel: string; isEdit?: boolean; regions: Record<string, string>;
 }) {
-  const [examId, setExamId] = useState<string>(initial.examTypeId ?? "");
-  const exam = examTypes.find((e) => e.id === examId);
+  const [examIds, setExamIds] = useState<string[]>(initial.examTypeIds ?? (initial.examTypeId ? [initial.examTypeId] : []));
+  const [examQuery, setExamQuery] = useState("");
+  const selected = examIds.map((id) => examTypes.find((e) => e.id === id)).filter(Boolean) as Opt[];
   const [duration, setDuration] = useState<string>(initial.durationMin ?? "");
+  const [durationTouched, setDurationTouched] = useState<boolean>(!!initial.durationMin);
   const [contrast, setContrast] = useState<boolean>(!!initial.contrast);
-  const [region, setRegion] = useState<string>(initial.bodyRegion ?? "");
+  const [regionList, setRegionList] = useState<string[]>(initial.bodyRegions ?? (initial.bodyRegion ? [initial.bodyRegion] : []));
+  const [regionsTouched, setRegionsTouched] = useState<boolean>(!!isEdit);
   const [renal, setRenal] = useState<string>(initial.renalTestStatus ?? (initial.contrast ? "PENDING" : "NOT_REQUIRED"));
   const [implant, setImplant] = useState<string>(initial.implantDeclared ?? "NO");
   const [prepGiven, setPrepGiven] = useState<boolean>(!!initial.prepInstructionsGiven);
   // A contrast examination always needs the renal function test tracked.
-  const setContrastAndRenal = (c: boolean) => { setContrast(c); if (c && renal === "NOT_REQUIRED") setRenal("PENDING"); };
-  const onExam = (id: string) => {
-    setExamId(id);
-    const e = examTypes.find((x) => x.id === id);
-    if (e) { setDuration(String(e.default_duration_min)); setContrastAndRenal(e.contrast_default); setRegion(e.body_region); }
+  const setContrastAndRenal = (c: boolean) => { setContrast(c); if (c && renal === "NOT_REQUIRED") setRenal("PENDING"); if (!c) setRenal("NOT_REQUIRED"); };
+  const toggleExam = (id: string) => {
+    const next = examIds.includes(id) ? examIds.filter((x) => x !== id) : [...examIds, id];
+    setExamIds(next);
+    const ex = next.map((x) => examTypes.find((e) => e.id === x)).filter(Boolean) as Opt[];
+    if (!durationTouched) setDuration(ex.length ? String(Math.min(240, ex.reduce((t, e) => t + e.default_duration_min, 0))) : "");
+    if (!regionsTouched) setRegionList([...new Set(ex.map((e) => e.body_region as string))]);
+    const added = examTypes.find((e) => e.id === id);
+    if (!examIds.includes(id) && added?.contrast_default) setContrastAndRenal(true);
   };
+  const toggleRegion = (r: string) => { setRegionsTouched(true); setRegionList(regionList.includes(r) ? regionList.filter((x) => x !== r) : [...regionList, r]); };
+  const shown = examTypes.filter((e) => !examQuery.trim() || `${e.name} ${e.code}`.toLowerCase().includes(examQuery.trim().toLowerCase()));
   return (
     <ActionForm action={action} className="space-y-5">
       {isEdit && <input type="hidden" name="id" value={initial.id} />}
@@ -79,19 +88,35 @@ export function AppointmentForm({ action, examTypes, scanners, radiographers, in
       </fieldset>
       <fieldset className="card card-pad grid gap-4 md:grid-cols-2">
         <legend className="section-title px-1">Examination request</legend>
-        <div className="md:col-span-2"><label className="label">Requested MRI examination *</label>
-          <select name="examTypeId" className="input" required value={examId} onChange={(e) => onExam(e.target.value)}>
-            <option value="">Select examination…</option>
-            {examTypes.map((e) => <option key={e.id} value={e.id}>{e.name} ({e.default_duration_min} min{e.contrast_default ? ", contrast" : ""})</option>)}
-          </select>
-          {exam?.prep_name && <p className="mt-1 text-xs text-slate-500">Preparation protocol: {exam.prep_name}{exam.prep_status !== "APPROVED" ? " (draft – pending departmental approval)" : ""}</p>}
+        <div className="md:col-span-2">
+          <div className="flex flex-wrap items-baseline justify-between gap-2"><span className="label mb-0">Requested MRI examination(s) * <span className="font-normal text-slate-500">– tick every part the patient is having</span></span>
+            {selected.length > 0 && <span className="text-xs text-slate-500">{selected.length} selected · first ticked is the main examination</span>}</div>
+          {examIds.map((id) => <input key={id} type="hidden" name="examTypeIds[]" value={id} />)}
+          {selected.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-2" aria-label="Selected examinations">
+              {selected.map((e, i) => <button key={e.id} type="button" onClick={() => toggleExam(e.id)} className="inline-flex items-center gap-1 rounded-full bg-accent-50 px-3 py-1 text-xs font-semibold text-accent-800 ring-1 ring-accent-200 hover:bg-accent-100" title="Remove">
+                {i + 1}. {e.name}<span aria-hidden className="ml-1 text-slate-500">×</span><span className="sr-only">remove</span></button>)}
+            </div>)}
+          <input className="input mt-2" placeholder="Filter examinations…" value={examQuery} onChange={(e) => setExamQuery(e.target.value)} aria-label="Filter examinations" />
+          <div className="mt-2 grid max-h-56 gap-1 overflow-y-auto rounded-lg border border-slate-200 p-2 sm:grid-cols-2" role="group" aria-label="Examinations">
+            {shown.map((e) => (
+              <label key={e.id} className="flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-slate-50 has-[:checked]:bg-accent-50">
+                <input type="checkbox" className="mt-0.5 h-4 w-4" checked={examIds.includes(e.id)} onChange={() => toggleExam(e.id)} />
+                <span>{e.name} <span className="text-xs text-slate-500">({e.default_duration_min} min{e.contrast_default ? ", contrast" : ""})</span></span>
+              </label>))}
+            {shown.length === 0 && <p className="px-2 py-1 text-sm text-slate-500">No examination matches.</p>}
+          </div>
+          {selected.filter((e) => e.prep_name).map((e) => <p key={e.id} className="mt-1 text-xs text-slate-500">{e.name} – preparation protocol: {e.prep_name}{e.prep_status !== "APPROVED" ? " (draft – pending departmental approval)" : ""}</p>)}
         </div>
-        <div><label className="label">Body region</label>
-          <select name="bodyRegion" className="input" value={region} onChange={(e) => setRegion(e.target.value)}>
-            <option value="">(from examination)</option>{Object.entries(regions).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select></div>
-        <div className="flex items-end gap-4">
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="contrast" checked={contrast} onChange={(e) => setContrastAndRenal(e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-accent-600" /> Contrast-enhanced</label>
+        <div className="md:col-span-2"><span className="label">Body region(s) <span className="font-normal text-slate-500">– filled from the examinations; change if needed</span></span>
+          <div className="mt-1 flex flex-wrap gap-2" role="group" aria-label="Body regions">
+            {Object.entries(regions).map(([k, v]) => (
+              <label key={k} className="flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-200 px-3 py-1 text-sm has-[:checked]:border-accent-400 has-[:checked]:bg-accent-50">
+                <input type="checkbox" name="bodyRegions[]" value={k} className="h-3.5 w-3.5" checked={regionList.includes(k)} onChange={() => toggleRegion(k)} />{v}</label>))}
+          </div></div>
+        <div className="md:col-span-2">
+          <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" name="contrast" checked={contrast} onChange={(e) => setContrastAndRenal(e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-accent-600" /> Contrast required</label>
+          <p className="mt-1 text-xs text-slate-500">{contrast ? "The renal function test is recorded below. The contrast given is documented during or after the scan." : "Leave unticked if no contrast is planned. Contrast can still be added during the scan if it becomes necessary."}</p>
         </div>
         <div className="md:col-span-2"><label className="label">Clinical indication</label><textarea name="clinicalIndication" className="input" rows={2} defaultValue={initial.clinicalIndication ?? ""} /></div>
         <div><label className="label">Referring doctor</label><input name="referringDoctor" className="input" defaultValue={initial.referringDoctor ?? ""} /></div>
@@ -109,15 +134,14 @@ export function AppointmentForm({ action, examTypes, scanners, radiographers, in
           <p className="mt-1 text-xs text-slate-500">Your own name is recorded automatically as the person who scheduled it.</p></div>
         <label className="flex items-center gap-2 self-start text-sm"><input type="checkbox" name="prepInstructionsGiven" checked={prepGiven} onChange={(e) => setPrepGiven(e.target.checked)} className="h-4 w-4" />Preparation instructions given to patient</label>
         <div className="md:col-span-2"><label className="label" htmlFor="prepInstructionsNote">Preparation note</label><input id="prepInstructionsNote" name="prepInstructionsNote" className="input" defaultValue={initial.prepInstructionsNote ?? ""} placeholder="e.g. fast 4 hours, bring previous scans" /></div>
-        <div><label className="label" htmlFor="renalTestStatus">Renal function test{contrast ? " *" : ""}</label>
-          <select id="renalTestStatus" name="renalTestStatus" className="input" value={renal} onChange={(e) => setRenal(e.target.value)}>
-            <option value="NOT_REQUIRED" disabled={contrast}>Not required</option><option value="PENDING">Pending – result not yet available</option><option value="READY">Ready – result available</option>
-          </select>{contrast && <p className="mt-1 text-xs text-slate-500">Required for contrast examinations.</p>}</div>
-        {renal !== "NOT_REQUIRED" && <>
+        {contrast ? <>
+          <div><label className="label" htmlFor="renalTestStatus">Renal function test *</label>
+            <select id="renalTestStatus" name="renalTestStatus" className="input" value={renal === "NOT_REQUIRED" ? "PENDING" : renal} onChange={(e) => setRenal(e.target.value)}>
+              <option value="PENDING">Pending – result not yet available</option><option value="READY">Ready – result available</option>
+            </select><p className="mt-1 text-xs text-slate-500">Needed because contrast is required.</p></div>
           <div><label className="label" htmlFor="renalTestResult">Result{renal === "READY" ? " *" : ""}</label><input id="renalTestResult" name="renalTestResult" className="input" defaultValue={initial.renalTestResult ?? ""} placeholder="e.g. eGFR 85 / creatinine 80" /></div>
           <div><label className="label" htmlFor="renalTestDate">Test date</label><input id="renalTestDate" name="renalTestDate" type="date" className="input" defaultValue={initial.renalTestDate ?? ""} /></div>
-        </>}
-        {renal === "NOT_REQUIRED" && <div className="md:col-span-2" />}
+        </> : <input type="hidden" name="renalTestStatus" value="NOT_REQUIRED" />}
         <div><label className="label" htmlFor="implantDeclared">Implant / metal in body?</label>
           <select id="implantDeclared" name="implantDeclared" className="input" value={implant} onChange={(e) => setImplant(e.target.value)}>
             <option value="NO">No</option><option value="YES">Yes</option><option value="UNKNOWN">Not sure</option>
@@ -134,7 +158,7 @@ export function AppointmentForm({ action, examTypes, scanners, radiographers, in
         <div><label className="label">Preferred date</label><input type="date" name="preferredDate" className="input" defaultValue={initial.preferredDate ?? ""} /></div>
         <div><label className="label">Appointment date *</label><input type="date" name="date" className="input" required defaultValue={initial.date} /></div>
         <div><label className="label">Time *</label><input type="time" name="time" step={300} className="input" required defaultValue={initial.time} /></div>
-        <div><label className="label">Duration (minutes)</label><input type="number" name="durationMin" min={5} max={240} className="input" value={duration} onChange={(e) => setDuration(e.target.value)} placeholder="From exam type" /></div>
+        <div><label className="label">Duration (minutes)</label><input type="number" name="durationMin" min={5} max={240} className="input" value={duration} onChange={(e) => { setDurationTouched(true); setDuration(e.target.value); }} placeholder="Total of the examinations" /></div>
         <div><label className="label">Scanner *</label>
           <select name="scannerId" className="input" required defaultValue={initial.scannerId ?? scanners[0]?.id}>{scanners.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.field_strength_t}T){s.status !== "AVAILABLE" && s.status !== "IN_USE" ? ` – ${s.status.toLowerCase()}` : ""}</option>)}</select></div>
         <div><label className="label">Assigned radiographer</label>

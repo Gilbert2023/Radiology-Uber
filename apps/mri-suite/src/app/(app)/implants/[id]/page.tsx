@@ -20,7 +20,7 @@ export default async function ImplantPage({ params }: { params: Promise<{ id: st
   const [verifs, docs, assess] = await Promise.all([
     q(`SELECT v.*, u.full_name FROM implant_verifications v LEFT JOIN users u ON u.id=v.verified_by WHERE implant_id=$1 ORDER BY verified_at DESC`, [id]),
     q(`SELECT d.*, u.full_name FROM documents d LEFT JOIN users u ON u.id=d.uploaded_by WHERE owner_type='IMPLANT' AND owner_id=$1 ORDER BY uploaded_at DESC`, [id]),
-    q(`SELECT ia.*, a.accession_no, a.scheduled_start, e.name AS exam, s.name AS scanner, u.full_name FROM implant_assessments ia JOIN appointments a ON a.id=ia.appointment_id JOIN exam_types e ON e.id=a.exam_type_id
+    q(`SELECT ia.*, a.accession_no, a.scheduled_start, exam_label(a.exam_type_id, a.additional_exam_type_ids) AS exam, s.name AS scanner, u.full_name FROM implant_assessments ia JOIN appointments a ON a.id=ia.appointment_id JOIN exam_types e ON e.id=a.exam_type_id
          LEFT JOIN scanners s ON s.id=ia.scanner_id LEFT JOIN users u ON u.id=ia.assessed_by WHERE ia.implant_id=$1 ORDER BY a.scheduled_start DESC`, [id]),
   ]);
   const lastChk = verifs[0]?.checklist ?? {};

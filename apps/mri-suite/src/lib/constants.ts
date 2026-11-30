@@ -48,6 +48,9 @@ export const BODY_REGIONS: Record<string, string> = {
   PELVIS: "Pelvis", CARDIAC: "Cardiac", VASCULAR: "Vascular (MRA/MRV)", BREAST: "Breast", CHEST: "Chest",
   WHOLE_BODY: "Whole body", OTHER: "Other",
 };
+/** Label for one or more body regions (falls back to the single primary region). */
+export const regionsLabel = (regions: string[] | null | undefined, primary?: string | null) =>
+  (regions?.length ? regions : primary ? [primary] : []).map((r) => BODY_REGIONS[r] ?? r).join(", ") || "—";
 
 export const SCANNER_STATUS: Record<string, { label: string; badge: string }> = {
   AVAILABLE: { label: "Available", badge: "bg-emerald-50 text-emerald-700 ring-emerald-200" },

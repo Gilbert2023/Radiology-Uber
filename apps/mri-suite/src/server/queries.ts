@@ -14,11 +14,11 @@ export const listImplantCategories = () => q(`SELECT * FROM implant_categories W
 
 /** Appointment rows with joined display data for list views. */
 export const APPT_SELECT = `
-  SELECT a.id, a.accession_no, a.status, a.screening_status, a.prep_status, a.priority, a.contrast, a.patient_type, a.body_region,
+  SELECT a.id, a.accession_no, a.status, a.screening_status, a.prep_status, a.priority, a.contrast, a.patient_type, a.body_region, a.body_regions,
          a.scheduled_start, a.scheduled_end, a.arrived_at, a.completed_at, a.reminder_at, a.is_demo, a.referring_department, a.referring_doctor,
          a.clinical_indication, a.notes, a.cancel_reason, a.implant_declared, a.implant_ready, a.renal_test_status, a.requested_by,
          p.id AS patient_id, p.full_name, p.mrn, p.dob::text AS dob, p.sex, p.phone,
-         e.name AS exam_name, e.code AS exam_code, s.id AS scanner_id, s.name AS scanner_name, s.colour AS scanner_colour,
+         exam_label(a.exam_type_id, a.additional_exam_type_ids) AS exam_name, e.code AS exam_code, s.id AS scanner_id, s.name AS scanner_name, s.colour AS scanner_colour,
          st.full_name AS radiographer_name, st.id AS radiographer_id,
          sr.started_at AS scan_started_at, sr.ended_at AS scan_ended_at, pu.status AS pacs_status, pu.id AS pacs_id, pu.verification_status AS pacs_verification,
          ((SELECT count(*) FROM patient_implants pi WHERE pi.patient_id = p.id AND pi.is_present)::int + CASE WHEN a.implant_declared <> 'NO' THEN 1 ELSE 0 END) AS implant_count

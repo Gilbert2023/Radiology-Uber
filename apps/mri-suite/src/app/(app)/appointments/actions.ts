@@ -55,6 +55,11 @@ export const assessImplantAction: A = async (_, fd) => runAction(async (actor) =
   return "Implant assessment recorded.";
 }, [...paths, "/implants"]);
 
+export const markContrastAction: A = async (_, fd) => runAction(async (actor) => {
+  await wf.markContrastRequired(actor, String(fd.get("id")));
+  return "Contrast marked as needed – document what was given below.";
+}, paths);
+
 export const implantCheckAction: A = async (_, fd) => runAction(async (actor) => {
   const o = formToObject(fd);
   await wf.saveImplantCheck(actor, o.id, o as any);
