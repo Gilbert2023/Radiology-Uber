@@ -15,12 +15,12 @@ import { HospitalLogo } from "@/components/brand";
 import { ActionForm, SubmitButton, Modal, ShowWhen } from "@/components/client/forms";
 import {
   JOURNEY_STAGES, SCREENING_QUESTIONS, SCREENING_STATUS, PREP_STATUS, PACS_STATUS, PACS_TRANSITIONS, SAFETY_CLASS, VERIFICATION_STATUS,
-  ASSESSMENT_DECISION, CONDITION_FIELDS, BODY_REGIONS, labelize,
+  ASSESSMENT_DECISION, CONDITION_FIELDS, BODY_REGIONS, labelize, regionsLabel,
 } from "@/lib/constants";
 import { displayStatus, journeyIndex } from "@/lib/status";
 import { fmtDateTime, fmtTime, fmtDate, fmtMinutes, minutesBetween, ageFromDob, toLocalInput, localDate, localTime } from "@/lib/time";
 import {
-  arrivalAction, cancelAction, noShowAction, implantCheckAction, screeningAction, screeningDecisionAction, assessImplantAction, prepAction, startScanAction,
+  arrivalAction, cancelAction, noShowAction, implantCheckAction, markContrastAction, screeningAction, screeningDecisionAction, assessImplantAction, prepAction, startScanAction,
   endScanAction, scanDetailsAction, pacsStatusAction, pacsConfirmAction, rescheduleAction,
 } from "../actions";
 import { administerContrastAction } from "../../contrast/actions";
@@ -126,7 +126,7 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
           {/* Stage 1 */}
           <Card title="1 · Appointment" icon={CalendarDays} actions={<>{a.priority !== "ROUTINE" && <Badge className="bg-orange-50 text-orange-800 ring-orange-300"><Zap className="h-3 w-3" />{a.priority}</Badge>}{a.contrast && <Badge className="bg-violet-50 text-violet-700 ring-violet-200"><Syringe className="h-3 w-3" />Contrast</Badge>}</>}>
             <DL cols={3} items={[
-              ["Examination", a.exam_name], ["Body region", BODY_REGIONS[a.body_region] ?? a.body_region], ["Patient type", labelize(a.patient_type)],
+              ["Examination", a.exam_name], ["Body region(s)", regionsLabel(a.body_regions, a.body_region)], ["Patient type", labelize(a.patient_type)],
               ["Scheduled", `${fmtDateTime(a.scheduled_start)}–${fmtTime(a.scheduled_end)}`], ["Scanner", `${a.scanner_name} (${a.field_strength_t}T)`], ["Radiographer", a.radiographer_name ?? "Not assigned"],
               ["Referring doctor", a.referring_doctor], ["Referring department", a.referring_department], ["Booked by", `${a.booked_by_name ?? "—"} · ${fmtDateTime(a.created_at)}`],
               ["Clinical indication", a.clinical_indication || "—"], ["Preferred date", fmtDate(a.preferred_date)], ["Reminder", a.reminder_at ? `${fmtDateTime(a.reminder_at)}${a.reminder_note ? ` – ${a.reminder_note}` : ""}` : "Not recorded"],
@@ -363,12 +363,11 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
                   ))}
                 </div>
                 <div className="grid gap-3 md:grid-cols-4">
-                  {(a.contrast || pp?.requires_egfr) && <>
-                    <div><label className="label">eGFR (mL/min/1.73m²){a.contrast && pp?.requires_egfr ? " *" : ""}</label><input name="egfrValue" type="number" step="0.1" className="input" defaultValue={prep?.egfr_value ?? ""} /></div>
-                    <div><label className="label">eGFR date</label><input name="egfrDate" type="date" className="input" defaultValue={prep?.egfr_date ?? ""} /></div>
-                  </>}
+                  {a.contrast && <div className="md:col-span-4 rounded-lg bg-violet-50 px-3 py-2 text-sm text-violet-900 ring-1 ring-violet-200">
+                    Contrast required · renal function test: {a.renal_test_status === "READY" ? <b>{a.renal_test_result}{a.renal_test_date ? ` (${fmtDate(a.renal_test_date)})` : ""}</b> : <b className="text-red-700">pending – update it on the booking</b>}.
+                    The contrast given is documented in “Contrast administration” during or after the scan.</div>}
                   {(a.contrast || pp?.iv_cannula) && <>
-                    <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" name="ivCannula" defaultChecked={!!prep?.iv_cannula} className="h-4 w-4" />IV cannula sited</label>
+                    <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" name="ivCannula" defaultChecked={!!prep?.iv_cannula} className="h-4 w-4" />IV cannula sited <span className="text-xs text-slate-500">(if done now)</span></label>
                     <div><label className="label">Gauge</label><select name="cannulaGauge" className="input" defaultValue={prep?.cannula_gauge ?? ""}><option value="">—</option>{["18G", "20G", "22G", "24G"].map((g) => <option key={g}>{g}</option>)}</select></div>
                     <div><label className="label">Site</label><input name="cannulaSite" className="input" defaultValue={prep?.cannula_site ?? ""} /></div>
                     <div><label className="label">Cannulated by</label><select name="cannulatedBy" className="input" defaultValue={prep?.cannulated_by ?? actor.staffId ?? ""}><option value="">—</option>{staffClinical.map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select></div>
@@ -392,15 +391,15 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
           </Card>
 
           {/* Contrast administration */}
-          {(a.contrast || contrast.length > 0) && (
-            <Card title="Contrast administration" icon={Syringe} subtitle="Recording deducts stock from the selected batch">
+          {(a.contrast || contrast.length > 0) ? (
+            <Card id="contrast" title="Contrast administration" icon={Syringe} subtitle="Document the contrast given during or after the scan · stock is deducted from the batch">
               {contrast.length > 0 && (
                 <table className="table mb-3"><thead><tr><th>Time</th><th>Agent / batch</th><th>Dose</th><th>Route</th><th>By</th><th>Outcome</th></tr></thead>
                   <tbody>{contrast.map((c: any) => <tr key={c.id}><td>{fmtTime(c.administered_at)}</td><td>{c.agent_name}<div className="text-xs text-slate-500">Batch {c.batch_no}</div></td><td className="tabular-nums">{c.dose_ml} mL</td><td>{labelize(c.route)}</td><td>{c.administered_by_name}</td>
                     <td>{c.adverse_reaction ? <Badge className="bg-red-50 text-red-700 ring-red-200">Reaction ({c.reaction_severity?.toLowerCase()})</Badge> : c.extravasation ? <Badge className="bg-orange-50 text-orange-800 ring-orange-200">Extravasation</Badge> : <span className="text-green-700">No adverse event</span>}
                       {c.incident_id && <Link href={`/incidents/${c.incident_id}`} className="link ml-1 text-xs">incident</Link>}</td></tr>)}</tbody></table>
               )}
-              {has("contrast.administer") && ["CLEARED", "SCANNING", "PREPARATION", "SCANNED"].includes(a.status) && (
+              {has("contrast.administer") && a.contrast && ["CLEARED", "SCANNING", "PREPARATION", "SCANNED", "COMPLETED", "INCOMPLETE"].includes(a.status) && (
                 a.screening_status !== "CLEAR" ? <Notice tone="warning">Contrast cannot be recorded until MRI safety clearance is complete.</Notice> :
                 <ActionForm action={administerContrastAction} className="grid gap-3 md:grid-cols-4">
                   <input type="hidden" name="appointmentId" value={id} />
@@ -418,7 +417,13 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
                 </ActionForm>
               )}
             </Card>
-          )}
+          ) : has("contrast.administer") && ["PREPARATION", "CLEARED", "SCANNING", "SCANNED"].includes(a.status) ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-slate-300 px-4 py-3 text-sm text-slate-600">
+              <span><Syringe className="mr-1 inline h-4 w-4 text-violet-600" />No contrast planned for this examination.</span>
+              <ActionForm action={markContrastAction}><input type="hidden" name="id" value={id} /><SubmitButton className="btn-secondary btn-sm">Contrast needed – document it</SubmitButton></ActionForm>
+            </div>
+          ) : null}
+
 
           {/* Stage 5 */}
           <Card title="5 · Scanning" icon={ScanLine}>

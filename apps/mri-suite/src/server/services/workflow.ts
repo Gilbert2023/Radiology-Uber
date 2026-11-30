@@ -4,7 +4,7 @@
 import { z } from "zod";
 import type { PoolClient } from "pg";
 import { q, one, txAs, type Db } from "@/lib/db";
-import { SCREENING_QUESTIONS, PACS_TRANSITIONS } from "@/lib/constants";
+import { SCREENING_QUESTIONS, PACS_TRANSITIONS, BODY_REGIONS } from "@/lib/constants";
 import { zonedToUtc, localDate, weekday, fmtTime, ageFromDob, fromLocalInput } from "@/lib/time";
 import { type Actor, assertCan, assertAny, can } from "../actor";
 import { audit } from "../audit";
@@ -59,7 +59,10 @@ const apptSchema = z.object({
   patientDob: optDate,
   patientSex: z.preprocess((v) => (v === "" || v === undefined ? null : v), z.enum(["MALE", "FEMALE", "OTHER", "UNKNOWN"]).nullable()),
   patientPhone: optStr,
-  examTypeId: uuid,
+  // One or more requested examinations (first = primary) and body regions.
+  examTypeId: optUuid,
+  examTypeIds: z.preprocess((v) => (v === undefined || v === "" ? [] : Array.isArray(v) ? v.filter(Boolean) : [v]), z.array(uuid)),
+  bodyRegions: z.preprocess((v) => (v === undefined || v === "" ? [] : Array.isArray(v) ? v.filter(Boolean) : [v]), z.array(z.enum(Object.keys(BODY_REGIONS) as [string, ...string[]]))),
   clinicalIndication: optStr,
   referringDoctor: optStr,
   referringDepartment: optStr,
@@ -121,6 +124,19 @@ function mapPgConflict(e: any): never {
 
 type ParsedAppt = z.output<typeof apptSchema>;
 
+/** Resolves the requested examinations: unique, active, primary first; default duration is the sum (max 240 min). */
+async function resolveExams(db: Db, d: ParsedAppt, allowInactive = false) {
+  const ids = [...new Set([...(d.examTypeId ? [d.examTypeId] : []), ...d.examTypeIds])];
+  if (!ids.length) throw new DomainError("Select at least one requested MRI examination.");
+  if (ids.length > 6) throw new DomainError("At most 6 examinations can be booked in one appointment.");
+  const rows = await q(`SELECT * FROM exam_types WHERE id = ANY($1::uuid[]) ${allowInactive ? "" : "AND is_active"}`, [ids], db);
+  if (rows.length !== ids.length) throw new DomainError("Selected examination is not available.");
+  const exams = ids.map((id) => rows.find((r: any) => r.id === id)!);
+  const regions = [...new Set(d.bodyRegions.length ? d.bodyRegions : d.bodyRegion ? [d.bodyRegion] : exams.map((e: any) => e.body_region))];
+  const duration = d.durationMin ?? Math.min(240, exams.reduce((t: number, e: any) => t + e.default_duration_min, 0));
+  return { exam: exams[0], extra: ids.slice(1), regions, duration };
+}
+
 function checkBookingDetails(d: ParsedAppt) {
   if (d.contrast && d.renalTestStatus === "NOT_REQUIRED")
     throw new DomainError("This is a contrast examination: record the renal function test as Pending or Ready.");
@@ -167,9 +183,7 @@ export async function createAppointment(actor: Actor, input: AppointmentInput) {
   checkBookingDetails(d);
   return txAs(actor, async (db) => {
     d.patientId = await resolvePatient(db, actor, d);
-    const exam = await one(`SELECT * FROM exam_types WHERE id = $1 AND is_active`, [d.examTypeId], db);
-    if (!exam) throw new DomainError("Selected examination is not available.");
-    const duration = d.durationMin ?? exam.default_duration_min;
+    const { exam, extra, regions, duration } = await resolveExams(db, d);
     if (duration < 5 || duration > 240) throw new DomainError("Duration must be between 5 and 240 minutes.");
     const start = zonedToUtc(d.date, d.time);
     const end = new Date(start.getTime() + duration * 60000);
@@ -179,11 +193,12 @@ export async function createAppointment(actor: Actor, input: AppointmentInput) {
     const row = await one(
       `INSERT INTO appointments (hospital_id, accession_no, patient_id, exam_type_id, body_region, clinical_indication, referring_doctor,
          referring_department, patient_type, contrast, priority, preferred_date, scheduled_start, scheduled_end, scanner_id, radiographer_id, notes, booked_by,
-         requested_by, prep_instructions_given, prep_instructions_note, renal_test_status, renal_test_result, renal_test_date, implant_declared, implant_type, implant_details)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27) RETURNING *`,
-      [actor.hospitalId, accession, d.patientId, d.examTypeId, d.bodyRegion || exam.body_region, d.clinicalIndication, d.referringDoctor,
+         requested_by, prep_instructions_given, prep_instructions_note, renal_test_status, renal_test_result, renal_test_date, implant_declared, implant_type, implant_details,
+         additional_exam_type_ids, body_regions)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) RETURNING *`,
+      [actor.hospitalId, accession, d.patientId, exam.id, regions[0], d.clinicalIndication, d.referringDoctor,
         d.referringDepartment, d.patientType, d.contrast, d.priority, d.preferredDate, start, end, d.scannerId, d.radiographerId, d.notes, actor.userId,
-        ...bookingDetailValues(d)], db,
+        ...bookingDetailValues(d), extra, regions], db,
     ).catch(mapPgConflict);
     await event(db, row!.id, null, "BOOKED", "BOOKED", actor);
     await audit(db, actor, "appointment.create", "appointment", row!.id, { accession, start, scanner: d.scannerId });
@@ -200,9 +215,8 @@ export async function updateAppointment(actor: Actor, id: string, input: Appoint
     if (!d.patientId) d.patientId = a.patient_id;
     if (["SCANNING", "SCANNED", "COMPLETED", "INCOMPLETE", "CANCELLED", "NO_SHOW"].includes(a.status))
       throw new DomainError(`Appointment cannot be edited in status ${a.status}.`);
-    const exam = await one(`SELECT * FROM exam_types WHERE id = $1`, [d.examTypeId], db);
-    if (!exam) throw new DomainError("Selected examination is not available.");
-    const duration = d.durationMin ?? exam.default_duration_min;
+    const { exam, extra, regions, duration } = await resolveExams(db, d, true);
+    if (duration < 5 || duration > 240) throw new DomainError("Duration must be between 5 and 240 minutes.");
     const start = zonedToUtc(d.date, d.time);
     const end = new Date(start.getTime() + duration * 60000);
     const timeChanged = start.getTime() !== new Date(a.scheduled_start).getTime() || end.getTime() !== new Date(a.scheduled_end).getTime() || d.scannerId !== a.scanner_id;
@@ -214,9 +228,9 @@ export async function updateAppointment(actor: Actor, id: string, input: Appoint
          contrast=$8, priority=$9, preferred_date=$10, scheduled_start=$11, scheduled_end=$12, scanner_id=$13, radiographer_id=$14, notes=$15,
          reschedule_count = reschedule_count + $16, requested_by=$17, prep_instructions_given=$18, prep_instructions_note=$19, renal_test_status=$20,
          renal_test_result=$21, renal_test_date=$22, implant_declared=$23, implant_type=$24, implant_details=$25,
-         implant_ready = CASE WHEN $23 = 'NO' THEN false ELSE implant_ready END, updated_at = now() WHERE id = $1`,
-      [id, d.examTypeId, d.bodyRegion || exam.body_region, d.clinicalIndication, d.referringDoctor, d.referringDepartment, d.patientType, d.contrast,
-        d.priority, d.preferredDate, start, end, d.scannerId, d.radiographerId, d.notes, timeChanged ? 1 : 0, ...bookingDetailValues(d)], db,
+         implant_ready = CASE WHEN $23 = 'NO' THEN false ELSE implant_ready END, additional_exam_type_ids=$26, body_regions=$27, updated_at = now() WHERE id = $1`,
+      [id, exam.id, regions[0], d.clinicalIndication, d.referringDoctor, d.referringDepartment, d.patientType, d.contrast,
+        d.priority, d.preferredDate, start, end, d.scannerId, d.radiographerId, d.notes, timeChanged ? 1 : 0, ...bookingDetailValues(d), extra, regions], db,
     ).catch(mapPgConflict);
     if (timeChanged) await event(db, id, a.status, a.status, "RESCHEDULED", actor, reason ?? `Moved from ${new Date(a.scheduled_start).toISOString()}`);
     await audit(db, actor, timeChanged ? "appointment.reschedule" : "appointment.update", "appointment", id, { from: a.scheduled_start, to: start, reason });
@@ -229,7 +243,7 @@ export async function rescheduleAppointment(actor: Actor, id: string, input: { d
   if (!a) throw new NotFoundError("Appointment");
   const duration = Math.round((new Date(a.scheduled_end).getTime() - new Date(a.scheduled_start).getTime()) / 60000);
   return updateAppointment(actor, id, {
-    patientId: a.patient_id, examTypeId: a.exam_type_id, clinicalIndication: a.clinical_indication, referringDoctor: a.referring_doctor,
+    patientId: a.patient_id, examTypeId: a.exam_type_id, examTypeIds: a.additional_exam_type_ids ?? [], bodyRegions: a.body_regions?.length ? a.body_regions : [a.body_region], clinicalIndication: a.clinical_indication, referringDoctor: a.referring_doctor,
     referringDepartment: a.referring_department, patientType: a.patient_type, contrast: a.contrast, priority: a.priority,
     preferredDate: a.preferred_date, date: input.date, time: input.time, durationMin: duration, scannerId: input.scannerId || a.scanner_id,
     radiographerId: a.radiographer_id, bodyRegion: a.body_region, notes: a.notes,
@@ -550,8 +564,8 @@ export async function savePreparation(actor: Actor, apptId: string, input: z.inp
       if (d.metalRemoved !== true) missing.push("removal of metallic objects");
       if (d.gownChanged !== true) missing.push("change into MRI-safe clothing");
       if (exam?.fasting_hours && d.fastingConfirmed !== true) missing.push(`fasting (${exam.fasting_hours} h) confirmation`);
-      if ((a.contrast && exam?.requires_egfr) && (d.egfrValue === null || !d.egfrDate)) missing.push("eGFR value and date (contrast examination)");
-      if ((a.contrast || exam?.prep_iv) && d.ivCannula !== true) missing.push("IV cannulation");
+      // Contrast is given and documented during/after the scan; the renal function test is captured at booking,
+      // so neither eGFR nor IV cannulation blocks preparation.
       if (d.ivCannula && (!d.cannulaGauge || !d.cannulaSite)) missing.push("cannula gauge and site");
       if (exam?.oral_contrast && d.oralContrastGiven !== true) missing.push("oral contrast administration");
       for (const item of (exam?.prep_checklist ?? []) as { key: string; label: string }[]) if (!d.checklist[item.key]) missing.push(item.label);
@@ -736,7 +750,7 @@ export async function confirmPacsUpload(actor: Actor, uploadId: string, note?: s
 
 export async function getJourney(apptId: string) {
   const appt = await one(
-    `SELECT a.*, p.full_name, p.mrn, p.dob::text AS dob, p.sex, p.phone, p.weight_kg AS patient_weight, e.name AS exam_name, e.code AS exam_code,
+    `SELECT a.*, p.full_name, p.mrn, p.dob::text AS dob, p.sex, p.phone, p.weight_kg AS patient_weight, exam_label(a.exam_type_id, a.additional_exam_type_ids) AS exam_name, e.code AS exam_code,
             s.name AS scanner_name, s.field_strength_t, s.model AS scanner_model, st.full_name AS radiographer_name,
             ub.full_name AS booked_by_name, ua.full_name AS arrival_by_name, uic.full_name AS implant_checked_by_name
        FROM appointments a JOIN patients p ON p.id = a.patient_id JOIN exam_types e ON e.id = a.exam_type_id
@@ -777,6 +791,19 @@ const implantCheckSchema = z.object({
   ready: bool,
   notes: optStr,
 });
+
+/** Contrast became necessary during the examination: open contrast documentation for this appointment. */
+export async function markContrastRequired(actor: Actor, apptId: string) {
+  assertCan(actor, "contrast.administer");
+  return txAs(actor, async (db) => {
+    const a = await lockAppt(db, apptId);
+    if (!["PREPARATION", "CLEARED", "SCANNING", "SCANNED"].includes(a.status)) throw new DomainError("Contrast can only be added to an examination in progress.");
+    if (a.contrast) return;
+    await q(`UPDATE appointments SET contrast = true, renal_test_status = CASE WHEN renal_test_status = 'NOT_REQUIRED' THEN 'PENDING' ELSE renal_test_status END, updated_at = now() WHERE id = $1`, [apptId], db);
+    await event(db, apptId, a.status, a.status, "CONTRAST_ADDED", actor, "Contrast required during examination");
+    await audit(db, actor, "appointment.contrast_added", "appointment", apptId, {});
+  });
+}
 
 export async function saveImplantCheck(actor: Actor, apptId: string, input: z.input<typeof implantCheckSchema>) {
   assertAny(actor, "implants.manage", "screening.record", "implants.assess", "safety.clear");

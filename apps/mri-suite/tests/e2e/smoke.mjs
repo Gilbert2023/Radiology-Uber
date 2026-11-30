@@ -101,8 +101,13 @@ for (const [u, path] of Object.entries(landing)) {
   await page.fill("#patientMrn", mrn);
   await page.fill("#patientDob", "1979-07-14");
   await page.selectOption("#patientSex", "MALE");
-  const exam = await page.$$eval("select[name=examTypeId] option", (os) => os.map((o) => ({ v: o.value, t: o.textContent })).find((o) => o.v && !/contrast/i.test(o.t))?.v);
-  await page.selectOption("select[name=examTypeId]", exam);
+  // Two examinations in one appointment; renal test fields hidden while contrast is not required
+  await page.fill("input[aria-label='Filter examinations']", "Brain");
+  await page.locator("[aria-label=Examinations] label", { hasText: /^MRI Brain(?!.*contrast)/ }).first().locator("input").check();
+  await page.fill("input[aria-label='Filter examinations']", "Cervical");
+  await page.locator("[aria-label=Examinations] label").first().locator("input").check();
+  check(await page.locator("#renalTestStatus").count() === 0, "renal test fields hidden when contrast is not required");
+  check((await page.locator("input[name='bodyRegions[]']:checked").count()) === 2, "body regions filled from both examinations");
   await page.fill("#requestedBy", "Outpatient clinic");
   await page.check("input[name=prepInstructionsGiven]");
   await page.selectOption("#implantDeclared", "YES");
@@ -114,7 +119,38 @@ for (const [u, path] of Object.entries(landing)) {
   const t = await page.textContent("body");
   check(t.includes(mrn) && /Outpatient clinic/.test(t), "appointment booked from typed patient details (no registration step)");
   check(/Implant checklist/.test(t) && /scanning locked/i.test(t), "declared implant shows the checklist and locks scanning");
+  check(/MRI Brain \+ MRI Cervical spine/.test(t), "appointment shows both examinations");
   await ctx.close();
+}
+
+// 3c. Patient survey – public form, QR poster, results
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  await page.goto(`${BASE}/survey`);
+  check(page.url().endsWith("/survey"), "survey opens without signing in");
+  const groups = await page.locator("fieldset").count();
+  for (let i = 0; i < groups; i++) await page.locator("fieldset").nth(i).locator("label").first().click();
+  await page.fill("#improve", "E2E – shorter waiting time please");
+  await Promise.all([page.waitForURL(/\/survey\/thanks/, { timeout: 30000 }), page.click("button[type=submit]")]);
+  check(/Thank you/.test(await page.textContent("body")), "survey response submitted from a phone");
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  check(overflow <= 1, `survey has no horizontal scroll on a phone (${overflow}px)`);
+  await ctx.close();
+  const sup = await login("supervisor");
+  await sup.page.goto(`${BASE}/patient-feedback/qr`);
+  check((await sup.page.locator("[aria-label='Printable poster'] svg").count()) === 1, "QR poster renders a QR code");
+  await sup.page.goto(`${BASE}/patient-feedback`);
+  check(/shorter waiting time/.test(await sup.page.textContent("body")), "survey results show the new comment");
+  const ex = await sup.page.request.get(`${BASE}/api/export/survey?format=xlsx`);
+  check(ex.status() === 200 && (await ex.body()).subarray(0, 2).toString() === "PK", "survey Excel export");
+  await sup.ctx.close();
+  const rec = await login("receptionist1");
+  await rec.page.goto(`${BASE}/patient-feedback`);
+  check(!/shorter waiting time/.test(await rec.page.textContent("body")), "receptionist cannot see survey results");
+  await rec.page.goto(`${BASE}/patient-feedback/qr`);
+  check((await rec.page.locator("[aria-label='Printable poster'] svg").count()) === 1, "receptionist can print the QR poster");
+  await rec.ctx.close();
 }
 
 // 4. Exports and sign-out

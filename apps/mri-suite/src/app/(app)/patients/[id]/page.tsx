@@ -17,7 +17,7 @@ export default async function PatientPage({ params }: { params: Promise<{ id: st
   if (!p) notFound();
   await auditView(actor, "patient", id);
   const settings = await getSettings();
-  const appts = await q(`SELECT a.*, e.name AS exam_name, s.name AS scanner_name, pu.status AS pacs_status FROM appointments a JOIN exam_types e ON e.id=a.exam_type_id JOIN scanners s ON s.id=a.scanner_id
+  const appts = await q(`SELECT a.*, exam_label(a.exam_type_id, a.additional_exam_type_ids) AS exam_name, s.name AS scanner_name, pu.status AS pacs_status FROM appointments a JOIN exam_types e ON e.id=a.exam_type_id JOIN scanners s ON s.id=a.scanner_id
      LEFT JOIN pacs_uploads pu ON pu.appointment_id=a.id WHERE a.patient_id=$1 ORDER BY a.scheduled_start DESC`, [id]);
   const implants = actor.permissions.has("implants.view") ? await q(`SELECT pi.*, ic.name AS category FROM patient_implants pi JOIN implant_categories ic ON ic.id=pi.category_id WHERE pi.patient_id=$1 ORDER BY pi.created_at`, [id]) : null;
   const priorMri = appts.filter((a) => a.status === "COMPLETED").length;

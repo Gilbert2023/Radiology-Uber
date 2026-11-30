@@ -11,6 +11,8 @@ PACS (sky), Completed (dark green), Incomplete (rose), Cancelled (grey), No-show
 
 ## Receptionist
 1. **Booking (no registration step)** – *New MRI appointment*: type the patient name, patient number, date of birth and sex from the hospital's main system. If the number already exists the same record is reused; a different name/date of birth for that number is rejected. Then fill *Before the appointment*: requested by / on behalf of (your own name is recorded automatically), preparation instructions given, renal function test (required as Pending or Ready for contrast exams; Ready needs the result), and whether the patient has an implant (type required if Yes).
+   - **Several parts in one visit** – tick every requested examination (e.g. Brain + Cervical spine); the first ticked is the main one. Body regions and duration fill in automatically and can be changed.
+   - **Contrast** – tick *Contrast required* only when contrast is planned; the renal function test fields then appear. Without it, no contrast fields are shown.
 2. **Appointment Scheduling** – *New MRI appointment*, or click an empty slot in the Day view. Choosing the examination fills duration, region and contrast defaults. Conflicts and out-of-hours routine bookings are rejected with an explanation. Use *Edit* or *Quick reschedule* on the appointment page; cancellations need a reason.
 3. **Reminder calls** – the calendar's right panel lists tomorrow's patients; log the outcome of each call (SMS is not connected).
 4. **Patient Arrival** – confirm two identifiers, tick *ID verified*, *Record arrival*. The patient then appears on the worklist and waiting time starts. Mark no-shows after the slot time.
@@ -56,3 +58,11 @@ Executive Dashboard, analytics and report exports with aggregate data only (no p
 User accounts (create, deactivate, unlock, revoke sessions, issue one-time reset links), roles &
 permissions, system settings (operating hours, thresholds, scanners, examination types,
 integration status) and the audit log. No clinical access by default.
+
+## Contrast during the scan
+Contrast is documented in *Contrast administration* on the appointment page, during or after the scan (up to 48 hours). If contrast was not planned but becomes necessary, press *Contrast needed – document it*. Preparation no longer waits for an eGFR or cannula.
+
+## Patient satisfaction survey
+- **Survey QR Code & Link** (all clinical/reception staff): print the poster for the waiting area, or send the link by SMS/WhatsApp. Patients need no account; responses are anonymous.
+- **Patient Satisfaction Survey** (Supervisor, Hospital Management): overall rating, % agreement per statement and domain, Net Promoter Score, monthly trend, comments; Excel/PDF export.
+- The questionnaire is a **draft** built on the domains of international patient-experience surveys. Pilot it with patients before using results for formal targets.

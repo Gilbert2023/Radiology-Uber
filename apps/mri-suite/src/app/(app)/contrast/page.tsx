@@ -25,7 +25,7 @@ export default async function Contrast({ searchParams }: { searchParams: Promise
       FROM contrast_agents ag LEFT JOIN contrast_batches b ON b.agent_id=ag.id GROUP BY ag.id ORDER BY ag.name`);
   const batches = await q(`SELECT b.*, b.expiry_date::text AS expiry, ag.name, ag.unit FROM contrast_batches b JOIN contrast_agents ag ON ag.id=b.agent_id ORDER BY ag.name, b.expiry_date`);
   const [f, t] = [zonedToUtc(p.from), zonedToUtc(p.to)];
-  const admins = await q(`SELECT ca.*, ag.name AS agent, b.batch_no, p.full_name, p.mrn, a.accession_no, e.name AS exam, st.full_name AS staff FROM contrast_administrations ca JOIN contrast_agents ag ON ag.id=ca.agent_id
+  const admins = await q(`SELECT ca.*, ag.name AS agent, b.batch_no, p.full_name, p.mrn, a.accession_no, exam_label(a.exam_type_id, a.additional_exam_type_ids) AS exam, st.full_name AS staff FROM contrast_administrations ca JOIN contrast_agents ag ON ag.id=ca.agent_id
       JOIN contrast_batches b ON b.id=ca.batch_id JOIN patients p ON p.id=ca.patient_id JOIN appointments a ON a.id=ca.appointment_id JOIN exam_types e ON e.id=a.exam_type_id JOIN staff st ON st.id=ca.administered_by
       WHERE ca.administered_at >= $1 AND ca.administered_at < $2 ORDER BY ca.administered_at DESC LIMIT 300`, [f, t]);
   const usage = await q(`SELECT e.name AS exam, count(*)::int AS n, sum(ca.dose_ml) AS ml FROM contrast_administrations ca JOIN appointments a ON a.id=ca.appointment_id JOIN exam_types e ON e.id=a.exam_type_id

@@ -3,8 +3,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { clsx } from "clsx";
-import { MonitorDot, LayoutDashboard, CalendarDays, UserPlus, ClipboardList, DoorOpen, ShieldCheck, ListChecks, Cpu, BookOpen, Layers, ScanLine, UploadCloud, Droplets, Gauge, Wrench, Users, TriangleAlert, SprayCan, BarChart3, Activity, Timer, UserCheck, FileText, UserCog, KeyRound, Settings, ScrollText, Circle, ChevronDown, Menu, ChevronsRight, ChevronsLeft, X } from "lucide-react";
-const Icons = { MonitorDot, LayoutDashboard, CalendarDays, UserPlus, ClipboardList, DoorOpen, ShieldCheck, ListChecks, Cpu, BookOpen, Layers, ScanLine, UploadCloud, Droplets, Gauge, Wrench, Users, TriangleAlert, SprayCan, BarChart3, Activity, Timer, UserCheck, FileText, UserCog, KeyRound, Settings, ScrollText, Circle, ChevronDown, Menu, ChevronsRight, ChevronsLeft, X };
+import { MonitorDot, LayoutDashboard, CalendarDays, UserPlus, ClipboardList, DoorOpen, ShieldCheck, ListChecks, Cpu, BookOpen, Layers, ScanLine, UploadCloud, Droplets, Gauge, Wrench, Users, TriangleAlert, SprayCan, BarChart3, Activity, Timer, UserCheck, FileText, UserCog, KeyRound, Settings, ScrollText, MessageSquareHeart, QrCode, Circle, ChevronDown, Menu, ChevronsRight, ChevronsLeft, X } from "lucide-react";
+const Icons = { MonitorDot, LayoutDashboard, CalendarDays, UserPlus, ClipboardList, DoorOpen, ShieldCheck, ListChecks, Cpu, BookOpen, Layers, ScanLine, UploadCloud, Droplets, Gauge, Wrench, Users, TriangleAlert, SprayCan, BarChart3, Activity, Timer, UserCheck, FileText, UserCog, KeyRound, Settings, ScrollText, MessageSquareHeart, QrCode, Circle, ChevronDown, Menu, ChevronsRight, ChevronsLeft, X };
 import type { NavGroup } from "@/lib/nav";
 
 function Icon({ name, className }: { name: string; className?: string }) {

@@ -29,7 +29,7 @@ export default async function CommandCentre({ searchParams }: { searchParams: Pr
   const rows = await q(`${APPT_SELECT} WHERE a.scheduled_start >= $1 AND a.scheduled_start < $2 ORDER BY a.scheduled_start`, [start, end]);
   const pendingPacsAll = await q(`SELECT pu.status, count(*)::int AS n FROM pacs_uploads pu WHERE pu.status <> 'SUCCESSFULLY_UPLOADED' OR pu.verification_status <> 'VERIFIED' GROUP BY 1`);
   const scanners = await q(`SELECT s.*, (SELECT row_to_json(x) FROM (
-        SELECT a.id, a.accession_no, p.full_name, p.mrn, e.name AS exam, e.default_duration_min, sr.started_at, st.full_name AS radiographer, a.scheduled_end
+        SELECT a.id, a.accession_no, p.full_name, p.mrn, exam_label(a.exam_type_id, a.additional_exam_type_ids) AS exam, e.default_duration_min, sr.started_at, st.full_name AS radiographer, a.scheduled_end
           FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN exam_types e ON e.id=a.exam_type_id JOIN scan_records sr ON sr.appointment_id=a.id JOIN staff st ON st.id=sr.radiographer_id
          WHERE a.scanner_id = s.id AND a.status='SCANNING' LIMIT 1) x) AS current,
         (SELECT row_to_json(m) FROM (SELECT event_type, fault_description, reported_at FROM maintenance_events WHERE scanner_id=s.id AND status<>'CLOSED' ORDER BY reported_at DESC LIMIT 1) m) AS open_event

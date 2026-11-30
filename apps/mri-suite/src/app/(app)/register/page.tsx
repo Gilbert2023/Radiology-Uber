@@ -8,7 +8,7 @@ import { PageHeader, Card, StatusPill, MapBadge, FilterBar, EmptyState } from "@
 import { HospitalLogo } from "@/components/brand";
 import { AutoSubmit, PrintButton } from "@/components/client/misc";
 import { displayStatus } from "@/lib/status";
-import { PACS_STATUS, BODY_REGIONS, labelize } from "@/lib/constants";
+import { PACS_STATUS, BODY_REGIONS, labelize, regionsLabel } from "@/lib/constants";
 import { dayBounds, localDate, isDateStr, fmtTime, fmtLongDate, fmtMinutes, minutesBetween, ageFromDob } from "@/lib/time";
 
 export const metadata = { title: "Daily MRI Examination Register" };
@@ -34,7 +34,7 @@ export default async function Register({ searchParams }: { searchParams: Promise
             <thead><tr><th>#</th><th>Accession</th><th>Patient</th><th>Age/Sex</th><th>Type</th><th>Examination</th><th>Region</th><th>C+</th><th>Referrer</th><th>Radiographer</th><th>Scan</th><th>Duration</th><th>PACS</th><th>Status</th></tr></thead>
             <tbody>{rows.map((r, i) => (
               <tr key={r.id}><td>{i + 1}</td><td><Link className="link font-mono" href={`/appointments/${r.id}`}>{r.accession_no}</Link></td><td>{showNames ? r.full_name : "—"}<div className="text-slate-500">{r.mrn}</div></td>
-                <td>{ageFromDob(r.dob)}/{r.sex[0]}</td><td>{labelize(r.patient_type)}</td><td>{r.exam_name}</td><td>{BODY_REGIONS[r.body_region]}</td><td>{r.contrast ? "Yes" : "—"}</td>
+                <td>{ageFromDob(r.dob)}/{r.sex[0]}</td><td>{labelize(r.patient_type)}</td><td>{r.exam_name}</td><td>{regionsLabel(r.body_regions, r.body_region)}</td><td>{r.contrast ? "Yes" : "—"}</td>
                 <td>{r.referring_department}<div className="text-slate-500">{r.referring_doctor}</div></td><td>{r.radiographer_name ?? "—"}</td>
                 <td className="tabular-nums">{r.scan_started_at ? `${fmtTime(r.scan_started_at)}–${fmtTime(r.scan_ended_at)}` : "—"}</td><td>{r.scan_ended_at ? fmtMinutes(minutesBetween(r.scan_started_at, r.scan_ended_at)) : "—"}</td>
                 <td>{r.pacs_status ? <MapBadge map={PACS_STATUS} value={r.pacs_status} /> : "—"}</td><td><StatusPill status={r.ds} /></td></tr>))}</tbody>

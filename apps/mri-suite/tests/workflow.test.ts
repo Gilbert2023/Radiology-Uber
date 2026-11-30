@@ -223,12 +223,15 @@ describe("MRI safety blocks", () => {
     await wf.saveScreening(rad, a.id, { answers: allNo(), pregnancyStatus: "POSSIBLY_PREGNANT" } as any);
     await rejects(wf.decideScreening(rad, a.id, { decision: "CLEAR", notes: "" }), /authorised MR safety personnel/, ForbiddenError);
   });
-  test("contrast exams need eGFR and cannula before preparation is complete", async () => {
+  test("contrast exams: preparation does not wait for eGFR or a cannula (given during the scan)", async () => {
     const { a } = await arrivedToday("TEST contrast prep", undefined, "BRAINC", true);
     const rad = await actor("radiographer1"), nurse = await actor("nurse1");
     await wf.saveScreening(rad, a.id, { answers: allNo(), pregnancyStatus: "NOT_APPLICABLE" } as any);
     await wf.decideScreening(rad, a.id, { decision: "CLEAR", notes: "" });
-    await rejects(wf.savePreparation(nurse, a.id, { complete: "1", metalRemoved: "on", gownChanged: "on", checklist: { allergy_history: true, weight_confirmed: true } } as any), /eGFR.*IV cannulation/);
+    const pp = await one(`SELECT p.checklist FROM exam_types e JOIN prep_protocols p ON p.id=e.prep_protocol_id WHERE e.code='BRAINC'`);
+    const checklist = Object.fromEntries(((pp?.checklist ?? []) as any[]).map((c) => [c.key, true]));
+    await wf.savePreparation(nurse, a.id, { complete: "1", metalRemoved: "on", gownChanged: "on", fastingConfirmed: "on", checklist } as any);
+    assert.equal((await one(`SELECT prep_status FROM appointments WHERE id=$1`, [a.id])).prep_status, "COMPLETE");
   });
 });
 
@@ -292,6 +295,25 @@ describe("Simple booking (details typed from the main hospital system)", () => {
     assert.equal(b.patient_id, a.patient_id);
     await rejects(wf.createAppointment(rec, { ...typed(mrn, { patientDob: "1990-01-01" }), examTypeId: ex.id, scannerId: sc.id, date: day, time: "12:00", priority: "ROUTINE" } as any), /date of birth|different/i);
     await rejects(wf.createAppointment(rec, { patientName: "No Number", examTypeId: ex.id, scannerId: sc.id, date: day, time: "13:00", priority: "ROUTINE" } as any), /number|required/i);
+  });
+
+  test("several examinations and body regions in one appointment", async () => {
+    const rec = await actor("receptionist1");
+    const sc = await testScanner("TEST multi exam"); const day = nextOperatingDay();
+    const brain = await examType("BRAIN"), csp = await examType("CSP"), lsp = await examType("LSP");
+    const a = await wf.createAppointment(rec, { patientId: (await newPatient()).id, examTypeIds: [brain.id, csp.id, lsp.id], scannerId: sc.id, date: day, time: "14:00", priority: "ROUTINE" } as any);
+    const row = await one(`SELECT exam_type_id, additional_exam_type_ids, body_region, body_regions, exam_label(exam_type_id, additional_exam_type_ids) AS label,
+      extract(epoch FROM scheduled_end - scheduled_start)/60 AS mins FROM appointments WHERE id=$1`, [a.id]);
+    assert.equal(row.exam_type_id, brain.id); assert.deepEqual(row.additional_exam_type_ids, [csp.id, lsp.id]);
+    assert.deepEqual(row.body_regions, ["BRAIN", "SPINE"]); assert.equal(row.body_region, "BRAIN");
+    assert.equal(Number(row.mins), brain.default_duration_min + csp.default_duration_min + lsp.default_duration_min);
+    assert.match(row.label, new RegExp(`${brain.name} \\+ ${csp.name} \\+ ${lsp.name}`.replace(/[()]/g, ".")));
+    const b = await wf.createAppointment(rec, { patientId: (await newPatient()).id, examTypeIds: [brain.id, csp.id], bodyRegions: ["BRAIN", "HEAD_NECK", "SPINE"], scannerId: sc.id, date: day, time: "16:00", priority: "ROUTINE" } as any);
+    assert.deepEqual((await one(`SELECT body_regions FROM appointments WHERE id=$1`, [b.id])).body_regions, ["BRAIN", "HEAD_NECK", "SPINE"]);
+    await rejects(wf.createAppointment(rec, { patientId: (await newPatient()).id, examTypeIds: [], scannerId: sc.id, date: day, time: "18:00", priority: "ROUTINE" } as any), /at least one/);
+    // rescheduling keeps all examinations
+    await wf.rescheduleAppointment(rec, a.id, { date: day, time: "19:00", reason: "patient request" });
+    assert.deepEqual((await one(`SELECT additional_exam_type_ids FROM appointments WHERE id=$1`, [a.id])).additional_exam_type_ids, [csp.id, lsp.id]);
   });
 
   test("contrast exams need the renal function test tracked; Ready needs a result", async () => {

@@ -30,6 +30,8 @@ export const NAV: NavGroup[] = [
     { label: "Patient Waiting Time Analysis", href: "/analytics/waiting", icon: "Timer", any: ["analytics.view"] },
     { label: "Staff Performance", href: "/analytics/staff", icon: "UserCheck", any: ["analytics.view"] },
     { label: "Monthly Departmental Reports", href: "/reports", icon: "FileText", any: ["analytics.view"] },
+    { label: "Patient Satisfaction Survey", href: "/patient-feedback", icon: "MessageSquareHeart", any: ["feedback.view"] },
+    { label: "Survey QR Code & Link", href: "/patient-feedback/qr", icon: "QrCode", any: ["feedback.share"], noHome: true },
   ] },
   { label: "Administration", items: [
     { label: "User Management", href: "/admin/users", icon: "UserCog", any: ["admin.users"] },

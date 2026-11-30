@@ -13,7 +13,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   const has = (p: any) => a.permissions.has(p);
   const [patients, appts, staff, implants, incidents] = term.length < 2 ? [[], [], [], [], []] : await Promise.all([
     has("patients.view") ? q(`SELECT id, full_name, mrn, dob::text AS dob FROM patients WHERE full_name ILIKE $1 OR mrn ILIKE $1 OR phone ILIKE $1 LIMIT 15`, [like]) : [],
-    has("appointments.view") ? q(`SELECT a.id, a.accession_no, a.status, a.scheduled_start, p.full_name, e.name AS exam FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN exam_types e ON e.id=a.exam_type_id WHERE a.accession_no ILIKE $1 OR ($2 AND p.full_name ILIKE $1) OR p.mrn ILIKE $1 ORDER BY a.scheduled_start DESC LIMIT 15`, [like, has("patients.view")]) : [],
+    has("appointments.view") ? q(`SELECT a.id, a.accession_no, a.status, a.scheduled_start, p.full_name, exam_label(a.exam_type_id, a.additional_exam_type_ids) AS exam FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN exam_types e ON e.id=a.exam_type_id WHERE a.accession_no ILIKE $1 OR ($2 AND p.full_name ILIKE $1) OR p.mrn ILIKE $1 ORDER BY a.scheduled_start DESC LIMIT 15`, [like, has("patients.view")]) : [],
     has("staff.view") ? q(`SELECT id, full_name, designation, staff_no FROM staff WHERE full_name ILIKE $1 OR staff_no ILIKE $1 LIMIT 10`, [like]) : [],
     has("implants.view") ? q(`SELECT id, device_name, manufacturer, model_name FROM patient_implants WHERE device_name ILIKE $1 OR manufacturer ILIKE $1 OR model_name ILIKE $1 OR model_number ILIKE $1 LIMIT 10`, [like]) : [],
     has("incidents.view") ? q(`SELECT id, ref_no, category FROM incidents WHERE ref_no ILIKE $1 OR description ILIKE $1 LIMIT 10`, [like]) : [],

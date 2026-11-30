@@ -18,7 +18,7 @@ export default async function ScanningLog({ searchParams }: { searchParams: Prom
   let extra = "";
   if (sp.radiographer) { params.push(sp.radiographer); extra += ` AND sr.radiographer_id = $${params.length}`; }
   if (sp.completion) { params.push(sp.completion); extra += ` AND sr.completion_status = $${params.length}`; }
-  const rows = await q(`SELECT sr.*, a.id AS appt_id, a.accession_no, a.contrast, p.full_name, p.mrn, e.name AS exam, s.name AS scanner, st.full_name AS radiographer, mp.name AS protocol, pu.status AS pacs_status,
+  const rows = await q(`SELECT sr.*, a.id AS appt_id, a.accession_no, a.contrast, p.full_name, p.mrn, exam_label(a.exam_type_id, a.additional_exam_type_ids) AS exam, s.name AS scanner, st.full_name AS radiographer, mp.name AS protocol, pu.status AS pacs_status,
       (SELECT string_agg(ag.name || ' ' || ca.dose_ml || ' mL', '; ') FROM contrast_administrations ca JOIN contrast_agents ag ON ag.id=ca.agent_id WHERE ca.appointment_id=a.id) AS contrast_given
       FROM scan_records sr JOIN appointments a ON a.id=sr.appointment_id JOIN patients p ON p.id=a.patient_id JOIN exam_types e ON e.id=a.exam_type_id JOIN scanners s ON s.id=sr.scanner_id
       JOIN staff st ON st.id=sr.radiographer_id LEFT JOIN mri_protocols mp ON mp.id=sr.protocol_id LEFT JOIN pacs_uploads pu ON pu.appointment_id=a.id

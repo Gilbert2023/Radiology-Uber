@@ -12,6 +12,8 @@ export const PERMISSIONS = {
   "appointments.manage": { module: "Appointments", description: "Create, edit, reschedule and cancel appointments" },
   "appointments.reminders": { module: "Appointments", description: "Record appointment reminders" },
   "appointments.audit": { module: "Appointments", description: "View the appointment audit trail", sensitive: true },
+  "feedback.view": { module: "Patient feedback", description: "View patient satisfaction survey results" },
+  "feedback.share": { module: "Patient feedback", description: "Show / print the survey link and QR code" },
   "arrival.record": { module: "Arrival", description: "Record patient arrival and identity verification" },
   // Safety
   "screening.view": { module: "MRI Safety", description: "View MRI safety screening", sensitive: true },
@@ -88,7 +90,7 @@ export const ROLES: Record<string, { name: string; description: string; permissi
       "implants.view", "implants.manage", "documents.view_sensitive", "prep.manage", "protocols.view", "protocols.edit",
       "scanning.perform", "pacs.view", "pacs.manage", "pacs.verify", "contrast.view", "contrast.administer",
       "qc.view", "qc.record", "maintenance.view", "maintenance.manage", "staff.view", "incidents.report",
-      "cleaning.record", "cleaning.view",
+      "cleaning.record", "cleaning.view", "feedback.share",
     ],
   },
   NURSE: {
@@ -97,7 +99,7 @@ export const ROLES: Record<string, { name: string; description: string; permissi
     permissions: [
       "dashboard.command", "patients.view", "appointments.view", "arrival.record", "screening.view",
       "implants.view", "prep.manage", "protocols.view", "contrast.view", "contrast.administer", "contrast.inventory",
-      "staff.view", "incidents.report", "cleaning.record", "cleaning.view",
+      "staff.view", "incidents.report", "cleaning.record", "cleaning.view", "feedback.share",
     ],
   },
   RECEPTIONIST: {
@@ -105,13 +107,13 @@ export const ROLES: Record<string, { name: string; description: string; permissi
     description: "Appointments, patient registration and arrival recording.",
     permissions: [
       "patients.view", "patients.manage", "appointments.view", "appointments.manage", "appointments.reminders",
-      "arrival.record", "incidents.report",
+      "arrival.record", "incidents.report", "feedback.share",
     ],
   },
   MANAGEMENT: {
     name: "Hospital Management",
     description: "Executive dashboards and authorised operational reports (aggregate data).",
-    permissions: ["dashboard.executive", "analytics.view", "reports.export", "incidents.report", "staff.view", "maintenance.view", "qc.view", "cleaning.view"],
+    permissions: ["dashboard.executive", "analytics.view", "reports.export", "incidents.report", "staff.view", "maintenance.view", "qc.view", "cleaning.view", "feedback.view", "feedback.share"],
   },
   SYSADMIN: {
     name: "System Administrator",
@@ -126,7 +128,7 @@ export const ROLES: Record<string, { name: string; description: string; permissi
       "safety.clear.routine", "safety.clear", "implants.view", "implants.manage", "implants.verify", "implants.assess",
       "implants.configure", "devices.verify", "documents.view_sensitive", "protocols.view", "scanning.perform",
       "pacs.view", "qc.view", "maintenance.view", "staff.view", "incidents.report", "incidents.view",
-      "cleaning.view",
+      "cleaning.view", "feedback.share",
     ],
   },
 };

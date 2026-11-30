@@ -60,7 +60,10 @@ export async function administerContrast(actor: Actor, input: z.input<typeof adm
   return txAs(actor, async (db) => {
     const a = await one(`SELECT * FROM appointments WHERE id=$1`, [d.appointmentId], db);
     if (!a) throw new NotFoundError("Appointment");
-    if (!["ARRIVED", "SCREENING", "PREPARATION", "CLEARED", "SCANNING", "SCANNED"].includes(a.status)) throw new DomainError("Contrast can only be recorded for an active examination.");
+    if (!["ARRIVED", "SCREENING", "PREPARATION", "CLEARED", "SCANNING", "SCANNED", "COMPLETED", "INCOMPLETE"].includes(a.status)) throw new DomainError("Contrast can only be recorded for an examination that has started.");
+    if (!a.contrast) throw new DomainError("This examination is not marked as needing contrast – mark it as needing contrast first.");
+    if (["COMPLETED", "INCOMPLETE"].includes(a.status) && a.completed_at && Date.now() - new Date(a.completed_at).getTime() > 48 * 3600000)
+      throw new DomainError("Contrast must be documented within 48 hours of the examination.");
     if (a.screening_status !== "CLEAR") throw new DomainError("Contrast cannot be administered before MRI safety clearance.", "SAFETY_BLOCK");
     const b = await one(`SELECT b.*, ag.name AS agent_name FROM contrast_batches b JOIN contrast_agents ag ON ag.id=b.agent_id WHERE b.id=$1 FOR UPDATE OF b`, [d.batchId], db);
     if (!b) throw new NotFoundError("Contrast batch");

@@ -22,7 +22,7 @@ export default async function EditAppointment({ params }: { params: Promise<{ id
         crumbs={[{ label: "Appointments", href: "/appointments" }, { label: a.accession_no, href: `/appointments/${id}` }, { label: "Edit" }]} />
       <AppointmentForm action={updateAppointmentAction} isEdit examTypes={examTypes} scanners={scanners} radiographers={radiographers} regions={BODY_REGIONS}
         patient={{ id: a.patient_id, mrn: a.mrn, full_name: a.full_name, dob: a.dob, sex: a.sex }} submitLabel="Save changes"
-        initial={{ id, examTypeId: a.exam_type_id, bodyRegion: a.body_region, contrast: a.contrast, clinicalIndication: a.clinical_indication, referringDoctor: a.referring_doctor,
+        initial={{ id, examTypeId: a.exam_type_id, examTypeIds: [a.exam_type_id, ...(a.additional_exam_type_ids ?? [])], bodyRegions: a.body_regions?.length ? a.body_regions : [a.body_region], contrast: a.contrast, clinicalIndication: a.clinical_indication, referringDoctor: a.referring_doctor,
           referringDepartment: a.referring_department, patientType: a.patient_type, priority: a.priority, preferredDate: a.preferred_date, date: localDate(a.scheduled_start),
           time: localTime(a.scheduled_start), durationMin: String(duration), scannerId: a.scanner_id, radiographerId: a.radiographer_id, notes: a.notes,
           requestedBy: a.requested_by, prepInstructionsGiven: a.prep_instructions_given, prepInstructionsNote: a.prep_instructions_note,

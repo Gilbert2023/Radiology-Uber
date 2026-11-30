@@ -23,7 +23,7 @@ export default async function Pacs({ searchParams }: { searchParams: Promise<Rec
   const settings = await getSettings();
   const k = await pacsKpis(p);
   const statusFilter = sp.status === "FAILED" ? ["UPLOAD_FAILED", "REQUIRES_INVESTIGATION"] : sp.status === "PENDING" ? ["PENDING_UPLOAD", "UPLOADING"] : sp.status && PACS_STATUS[sp.status] ? [sp.status] : null;
-  const sel = `SELECT pu.*, a.id AS appt_id, a.accession_no, a.status AS appt_status, p.full_name, p.mrn, e.name AS exam, s.name AS scanner, st.full_name AS radiographer, sr.ended_at, sr.started_at, u.full_name AS confirmed_by_name
+  const sel = `SELECT pu.*, a.id AS appt_id, a.accession_no, a.status AS appt_status, p.full_name, p.mrn, exam_label(a.exam_type_id, a.additional_exam_type_ids) AS exam, s.name AS scanner, st.full_name AS radiographer, sr.ended_at, sr.started_at, u.full_name AS confirmed_by_name
       FROM pacs_uploads pu JOIN appointments a ON a.id=pu.appointment_id JOIN patients p ON p.id=a.patient_id JOIN exam_types e ON e.id=a.exam_type_id JOIN scanners s ON s.id=a.scanner_id
       JOIN scan_records sr ON sr.id=pu.scan_record_id JOIN staff st ON st.id=sr.radiographer_id LEFT JOIN users u ON u.id=pu.confirmed_by`;
   const exceptions = await q(`${sel} WHERE pu.status <> 'SUCCESSFULLY_UPLOADED' OR pu.verification_status <> 'VERIFIED' ORDER BY sr.ended_at`);
