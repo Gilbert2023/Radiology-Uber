@@ -1,5 +1,6 @@
 import { ListChecks, ClipboardCheck, BadgeCheck } from "lucide-react";
 import { requireActor } from "@/server/auth";
+import { PatientInstructionsTab } from "./PatientInstructionsTab";
 import { q } from "@/lib/db";
 import { APPT_SELECT } from "@/server/queries";
 import { getSettings } from "@/server/settings";
@@ -15,7 +16,7 @@ export const metadata = { title: "Patient Preparation" };
 export default async function Preparation({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   const actor = await requireActor("prep.manage", "prep.protocols.manage");
   const sp = await searchParams;
-  const tab = sp.tab === "protocols" ? "protocols" : "queue";
+  const tab = sp.tab === "protocols" ? "protocols" : sp.tab === "patient" ? "patient" : "queue";
   const settings = await getSettings();
   const rows = (await q(`${APPT_SELECT} WHERE a.status IN ('ARRIVED','SCREENING','PREPARATION','CLEARED') ORDER BY a.scheduled_start`)).map((r) => ({ ...r, ds: displayStatus(r, settings) }));
   const protocols = await q(`SELECT p.*, u.full_name AS approved_by_name, (SELECT string_agg(name, ', ' ORDER BY name) FROM exam_types e WHERE e.prep_protocol_id=p.id) AS exams FROM prep_protocols p LEFT JOIN users u ON u.id=p.approved_by ORDER BY p.name`);
@@ -23,8 +24,9 @@ export default async function Preparation({ searchParams }: { searchParams: Prom
   return (
     <div>
       <PageHeader title="Patient Preparation" icon={ListChecks} description="Examination-specific preparation: fasting, renal function, cannulation, oral contrast, metal removal and MRI-safe clothing." />
-      <TabLinks active={tab} tabs={[{ key: "queue", label: "Preparation queue", href: "?tab=queue", count: rows.filter((r) => r.prep_status !== "COMPLETE").length }, { key: "protocols", label: "Preparation protocols", href: "?tab=protocols", count: protocols.length }]} />
-      {tab === "queue" ? (
+      <TabLinks active={tab} tabs={[{ key: "queue", label: "Preparation queue", href: "?tab=queue", count: rows.filter((r) => r.prep_status !== "COMPLETE").length }, { key: "protocols", label: "Preparation protocols", href: "?tab=protocols", count: protocols.length }, { key: "patient", label: "Patient instructions", href: "?tab=patient" }]} />
+      {tab === "patient" && <PatientInstructionsTab canEdit={canEdit} canApprove={canApprove} />}
+      {tab === "patient" ? null : tab === "queue" ? (
         <div className="space-y-4">
           <Card title="Patients requiring preparation" icon={ClipboardCheck} bodyClass="p-0"><WorkTable rows={rows.filter((r) => r.prep_status !== "COMPLETE")} showNames={actor.permissions.has("patients.view")} waitAlert={settings.waitAlertMinutes} columns={["slot", "patient", "exam", "arrival", "wait", "screening", "prep", "action"]} /></Card>
           <Card title="Preparation complete – awaiting scan" bodyClass="p-0"><WorkTable rows={rows.filter((r) => r.prep_status === "COMPLETE")} showNames={actor.permissions.has("patients.view")} waitAlert={settings.waitAlertMinutes} columns={["slot", "patient", "exam", "wait", "screening", "prep", "status", "action"]} /></Card>

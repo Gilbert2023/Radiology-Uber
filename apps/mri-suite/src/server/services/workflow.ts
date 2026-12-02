@@ -57,6 +57,7 @@ const apptSchema = z.object({
   patientName: optStr,
   patientMrn: optStr,
   patientDob: optDate,
+  patientAge: z.preprocess((v) => (v === "" || v === undefined || v === null ? null : Number(v)), z.number({ error: "Age must be a number" }).int("Age must be a whole number of years").min(0, "Age cannot be negative").max(120, "Check the age").nullable()),
   patientSex: z.preprocess((v) => (v === "" || v === undefined ? null : v), z.enum(["MALE", "FEMALE", "OTHER", "UNKNOWN"]).nullable()),
   patientPhone: optStr,
   // One or more requested examinations (first = primary) and body regions.
@@ -153,27 +154,51 @@ const bookingDetailValues = (d: ParsedAppt) => [d.requestedBy, d.prepInstruction
  * The patient number (MRN) is the key: an existing number is re-used only if the name and date of birth match,
  * so two different patients can never be merged by a typing error.
  */
+/** Phone numbers are compared by digits only; Ghana local numbers (0XXXXXXXXX) and +233 forms are treated as the same. */
+export function phoneDigits(p: string | null | undefined) {
+  const d = (p ?? "").replace(/\D/g, "");
+  return d.startsWith("233") ? "0" + d.slice(3) : d;
+}
+
 async function resolvePatient(db: Db, actor: Actor, d: ParsedAppt): Promise<string> {
   if (d.patientId) {
     const p = await one(`SELECT id FROM patients WHERE id = $1`, [d.patientId], db);
     if (!p) throw new NotFoundError("Patient");
     return p.id;
   }
-  if (!d.patientName || !d.patientMrn || !d.patientDob || !d.patientSex)
-    throw new DomainError("Enter the patient's name, patient number, date of birth and sex.");
-  if (!/^[A-Za-z0-9\-/]{1,40}$/.test(d.patientMrn)) throw new DomainError("Patient number may contain letters, numbers, - and / only.");
-  if (d.patientDob > new Date().toISOString().slice(0, 10)) throw new DomainError("Date of birth cannot be in the future.");
-  const existing = await one(`SELECT id, full_name, dob::text AS dob, similarity_name(full_name, $3) AS similar FROM patients WHERE hospital_id = $1 AND mrn = $2`,
-    [actor.hospitalId, d.patientMrn, d.patientName], db);
-  if (existing) {
-    if (existing.dob !== d.patientDob || !(existing.similar || existing.full_name.toLowerCase() === d.patientName.toLowerCase()))
-      throw new DomainError(`Patient number ${d.patientMrn} is already recorded for ${existing.full_name} (born ${existing.dob}). Check the number, name and date of birth.`, "DUPLICATE");
-    if (d.patientPhone) await q(`UPDATE patients SET phone = $2, updated_at = now() WHERE id = $1`, [existing.id, d.patientPhone], db);
-    return existing.id;
+  const mrn = d.patientMrn?.trim() || null;
+  if (!d.patientName || (d.patientAge === null && !d.patientDob) || !d.patientSex || !d.patientPhone)
+    throw new DomainError("Enter the patient's name, age, sex and phone number.");
+  const digits = phoneDigits(d.patientPhone);
+  if (digits.length < 9 || digits.length > 15 || !/^[+0-9 ()\-]+$/.test(d.patientPhone)) throw new DomainError("Enter a valid phone number (e.g. 024 123 4567 or +233 24 123 4567).");
+  if (mrn && !/^[A-Za-z0-9\-/]{1,40}$/.test(mrn)) throw new DomainError("Patient number may contain letters, numbers, - and / only.");
+  if (d.patientDob && d.patientDob > localDate()) throw new DomainError("Date of birth cannot be in the future.");
+  // Age only: estimated date of birth (today minus the age), flagged as estimated.
+  const dob = d.patientDob ?? `${Number(localDate().slice(0, 4)) - d.patientAge!}${localDate().slice(4)}`.replace(/-02-29$/, "-02-28");
+  const age = d.patientAge ?? ageFromDob(dob);
+  const sameAge = (p: any) => Math.abs(ageFromDob(p.dob) - age) <= (p.dob_estimated || d.patientAge !== null ? 1 : 0);
+  const findSql = `SELECT id, full_name, mrn, mrn_is_local, dob::text AS dob, dob_estimated, phone, similarity_name(full_name, $2) AS similar FROM patients WHERE hospital_id = $1`;
+  if (mrn) {
+    const existing = await one(`${findSql} AND mrn = $3`, [actor.hospitalId, d.patientName, mrn], db);
+    if (existing) {
+      if (!sameAge(existing) || !(existing.similar || existing.full_name.toLowerCase() === d.patientName.toLowerCase()))
+        throw new DomainError(`Patient number ${mrn} is already recorded for ${existing.full_name} (age ${ageFromDob(existing.dob)}). Check the number, name and age.`, "DUPLICATE");
+      await q(`UPDATE patients SET phone = $2, updated_at = now() WHERE id = $1`, [existing.id, d.patientPhone], db);
+      return existing.id;
+    }
+  } else {
+    // No hospital number: reuse the patient only when the phone number, name and age all match.
+    const byPhone = await q(`${findSql} AND regexp_replace(coalesce(phone, ''), '\\D', '', 'g') IN ($3, $4)`, [actor.hospitalId, d.patientName, digits, digits.startsWith("0") ? "233" + digits.slice(1) : digits], db);
+    const match = byPhone.find((p: any) => (p.similar || p.full_name.toLowerCase() === d.patientName!.toLowerCase()) && sameAge(p));
+    if (match) return match.id;
   }
-  const p = await one(`INSERT INTO patients (hospital_id, mrn, full_name, dob, sex, phone, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-    [actor.hospitalId, d.patientMrn, d.patientName, d.patientDob, d.patientSex, d.patientPhone, actor.userId], db);
-  await audit(db, actor, "patient.create", "patient", p!.id, { mrn: d.patientMrn, via: "booking" });
+  const localMrn = mrn ?? `MRI-${String((await one<{ n: number }>(`SELECT nextval('local_mrn_seq') AS n`, [], db))!.n).padStart(6, "0")}`;
+  const p = await one(`INSERT INTO patients (hospital_id, mrn, full_name, dob, dob_estimated, sex, phone, mrn_is_local, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+    [actor.hospitalId, localMrn, d.patientName, dob, !d.patientDob, d.patientSex, d.patientPhone, !mrn, actor.userId], db).catch((e: any) => {
+      if (e?.code === "23505") throw new DomainError(`Patient number ${localMrn} already exists.`, "DUPLICATE");
+      throw e;
+    });
+  await audit(db, actor, "patient.create", "patient", p!.id, { mrn: localMrn, localNumber: !mrn, via: "booking" });
   return p!.id;
 }
 
@@ -750,7 +775,7 @@ export async function confirmPacsUpload(actor: Actor, uploadId: string, note?: s
 
 export async function getJourney(apptId: string) {
   const appt = await one(
-    `SELECT a.*, p.full_name, p.mrn, p.dob::text AS dob, p.sex, p.phone, p.weight_kg AS patient_weight, exam_label(a.exam_type_id, a.additional_exam_type_ids) AS exam_name, e.code AS exam_code,
+    `SELECT a.*, p.full_name, p.mrn, p.dob::text AS dob, p.dob_estimated, p.mrn_is_local, p.sex, p.phone, p.weight_kg AS patient_weight, exam_label(a.exam_type_id, a.additional_exam_type_ids) AS exam_name, e.code AS exam_code,
             s.name AS scanner_name, s.field_strength_t, s.model AS scanner_model, st.full_name AS radiographer_name,
             ub.full_name AS booked_by_name, ua.full_name AS arrival_by_name, uic.full_name AS implant_checked_by_name
        FROM appointments a JOIN patients p ON p.id = a.patient_id JOIN exam_types e ON e.id = a.exam_type_id

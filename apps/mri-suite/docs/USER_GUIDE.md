@@ -10,7 +10,7 @@ Safety pending (orange), In preparation (violet), Cleared (green), Scanning (ind
 PACS (sky), Completed (dark green), Incomplete (rose), Cancelled (grey), No-show, Delayed (red).
 
 ## Receptionist
-1. **Booking (no registration step)** – *New MRI appointment*: type the patient name, patient number, date of birth and sex from the hospital's main system. If the number already exists the same record is reused; a different name/date of birth for that number is rejected. Then fill *Before the appointment*: requested by / on behalf of (your own name is recorded automatically), preparation instructions given, renal function test (required as Pending or Ready for contrast exams; Ready needs the result), and whether the patient has an implant (type required if Yes).
+1. **Booking (no registration step)** – *New MRI appointment*: type the patient name, age, sex and phone number (required); the patient number is optional. With a number, an existing record is reused (a different name/age is rejected). Without one, an MRI number (MRI-…) is given, and the patient is recognised again by phone + name + age. Then fill *Before the appointment*: requested by / on behalf of (your own name is recorded automatically), preparation instructions given, renal function test (required as Pending or Ready for contrast exams; Ready needs the result), and whether the patient has an implant (type required if Yes).
    - **Several parts in one visit** – tick every requested examination (e.g. Brain + Cervical spine); the first ticked is the main one. Body regions and duration fill in automatically and can be changed.
    - **Contrast** – tick *Contrast required* only when contrast is planned; the renal function test fields then appear. Without it, no contrast fields are shown.
 2. **Appointment Scheduling** – *New MRI appointment*, or click an empty slot in the Day view. Choosing the examination fills duration, region and contrast defaults. Conflicts and out-of-hours routine bookings are rejected with an explanation. Use *Edit* or *Quick reschedule* on the appointment page; cancellations need a reason.
@@ -66,3 +66,8 @@ Contrast is documented in *Contrast administration* on the appointment page, dur
 - **Survey QR Code & Link** (all clinical/reception staff): print the poster for the waiting area, or send the link by SMS/WhatsApp. Patients need no account; responses are anonymous.
 - **Patient Satisfaction Survey** (Supervisor, Hospital Management): overall rating, % agreement per statement and domain, Net Promoter Score, monthly trend, comments; Excel/PDF export.
 - The questionnaire is a **draft** built on the domains of international patient-experience surveys. Pilot it with patients before using results for formal targets.
+
+## Patient preparation instructions
+- While booking, the preparation for the selected examinations is shown and the *Preparation note* is filled automatically.
+- On the appointment page, **Patient instructions** opens a printable sheet (arrival time, exam-specific, contrast and general instructions) and an SMS / WhatsApp message to send from your phone.
+- **Patient Preparation → Patient instructions**: the Supervisor edits and approves the wording. The starting text follows common MRI practice and is marked *Draft* until approved; any edit returns it to draft.

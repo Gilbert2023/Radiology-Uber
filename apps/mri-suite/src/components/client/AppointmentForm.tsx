@@ -4,6 +4,8 @@ import Link from "next/link";
 import { Search, UserPlus } from "lucide-react";
 import { ActionForm, SubmitButton } from "./forms";
 import type { ActionResult } from "@/server/action";
+import { ageFromDob } from "@/lib/time";
+import { composeInstructions, prepNote, lines, type InstructionBlock } from "@/lib/instructions";
 
 interface Opt { id: string; [k: string]: any }
 interface Patient { id: string; mrn: string; full_name: string; dob: string; sex: string; implant_count?: number }
@@ -42,9 +44,9 @@ export function PatientPicker({ initial, name = "patientId" }: { initial?: Patie
   );
 }
 
-export function AppointmentForm({ action, examTypes, scanners, radiographers, initial, patient, submitLabel, isEdit, regions }: {
+export function AppointmentForm({ action, examTypes, scanners, radiographers, initial, patient, submitLabel, isEdit, regions, blocks = [] }: {
   action: (p: ActionResult | null, fd: FormData) => Promise<ActionResult>; examTypes: Opt[]; scanners: Opt[]; radiographers: Opt[];
-  initial: Record<string, any>; patient?: Patient | null; submitLabel: string; isEdit?: boolean; regions: Record<string, string>;
+  initial: Record<string, any>; patient?: Patient | null; submitLabel: string; isEdit?: boolean; regions: Record<string, string>; blocks?: InstructionBlock[];
 }) {
   const [examIds, setExamIds] = useState<string[]>(initial.examTypeIds ?? (initial.examTypeId ? [initial.examTypeId] : []));
   const [examQuery, setExamQuery] = useState("");
@@ -57,6 +59,8 @@ export function AppointmentForm({ action, examTypes, scanners, radiographers, in
   const [renal, setRenal] = useState<string>(initial.renalTestStatus ?? (initial.contrast ? "PENDING" : "NOT_REQUIRED"));
   const [implant, setImplant] = useState<string>(initial.implantDeclared ?? "NO");
   const [prepGiven, setPrepGiven] = useState<boolean>(!!initial.prepInstructionsGiven);
+  const [note, setNote] = useState<string>(initial.prepInstructionsNote ?? "");
+  const [noteTouched, setNoteTouched] = useState<boolean>(!!initial.prepInstructionsNote);
   // A contrast examination always needs the renal function test tracked.
   const setContrastAndRenal = (c: boolean) => { setContrast(c); if (c && renal === "NOT_REQUIRED") setRenal("PENDING"); if (!c) setRenal("NOT_REQUIRED"); };
   const toggleExam = (id: string) => {
@@ -69,6 +73,9 @@ export function AppointmentForm({ action, examTypes, scanners, radiographers, in
     if (!examIds.includes(id) && added?.contrast_default) setContrastAndRenal(true);
   };
   const toggleRegion = (r: string) => { setRegionsTouched(true); setRegionList(regionList.includes(r) ? regionList.filter((x) => x !== r) : [...regionList, r]); };
+  // Preparation note follows the selected examinations until the user edits it.
+  useEffect(() => { if (!noteTouched) setNote(selected.length ? prepNote(selected as any, contrast) : ""); }, [examIds.join(","), contrast]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ins = composeInstructions(selected as any, blocks, contrast);
   const shown = examTypes.filter((e) => !examQuery.trim() || `${e.name} ${e.code}`.toLowerCase().includes(examQuery.trim().toLowerCase()));
   return (
     <ActionForm action={action} className="space-y-5">
@@ -78,11 +85,11 @@ export function AppointmentForm({ action, examTypes, scanners, radiographers, in
         {isEdit ? <><input type="hidden" name="patientId" value={patient!.id} /><div className="text-sm font-semibold">{patient!.full_name} <span className="font-normal text-slate-500">({patient!.mrn})</span></div></> : (
           <div className="grid gap-4 md:grid-cols-3">
             <div className="md:col-span-2"><label className="label" htmlFor="patientName">Patient name *</label><input id="patientName" name="patientName" className="input" required defaultValue={patient?.full_name ?? ""} autoComplete="off" /></div>
-            <div><label className="label" htmlFor="patientMrn">Patient number *</label><input id="patientMrn" name="patientMrn" className="input" required defaultValue={patient?.mrn ?? ""} placeholder="Hospital number" autoComplete="off" /></div>
-            <div><label className="label" htmlFor="patientDob">Date of birth *</label><input id="patientDob" name="patientDob" type="date" className="input" required defaultValue={patient?.dob ?? ""} /></div>
+            <div><label className="label" htmlFor="patientMrn">Patient number <span className="font-normal normal-case text-slate-500">(if known)</span></label><input id="patientMrn" name="patientMrn" className="input" defaultValue={patient?.mrn ?? ""} placeholder="Hospital number" autoComplete="off" /></div>
+            <div><label className="label" htmlFor="patientAge">Age (years) *</label><input id="patientAge" name="patientAge" type="number" inputMode="numeric" min={0} max={120} step={1} className="input" required placeholder="e.g. 45 (0 for babies)" defaultValue={patient?.dob ? ageFromDob(patient.dob) : ""} /></div>
             <div><label className="label" htmlFor="patientSex">Sex *</label><select id="patientSex" name="patientSex" className="input" required defaultValue={patient?.sex ?? ""}><option value="" disabled>Select…</option><option value="FEMALE">Female</option><option value="MALE">Male</option><option value="OTHER">Other</option><option value="UNKNOWN">Unknown</option></select></div>
-            <div><label className="label" htmlFor="patientPhone">Phone</label><input id="patientPhone" name="patientPhone" className="input" placeholder="+233 …" /></div>
-            <p className="text-xs text-slate-500 md:col-span-3">Type the details from the hospital's main system. If the patient number already exists here, the same patient record is used; a different name or date of birth for that number is rejected so patients cannot be mixed up.</p>
+            <div><label className="label" htmlFor="patientPhone">Phone number *</label><input id="patientPhone" name="patientPhone" type="tel" inputMode="tel" className="input" required pattern="[+0-9 ()\-]{9,20}" title="Phone number, e.g. 024 123 4567 or +233 24 123 4567" placeholder="024 123 4567" autoComplete="off" /></div>
+            <p className="text-xs text-slate-500 md:col-span-3">Type the details from the hospital's main system. If the patient number already exists here, that patient record is used; a different name or age for that number is rejected so patients are not mixed up. Without a patient number, an MRI number (MRI-…) is given automatically.</p>
           </div>
         )}
       </fieldset>
@@ -133,7 +140,19 @@ export function AppointmentForm({ action, examTypes, scanners, radiographers, in
           <input id="requestedBy" name="requestedBy" className="input" defaultValue={initial.requestedBy ?? ""} placeholder="e.g. ward nurse, referring clinic, phone call from patient" />
           <p className="mt-1 text-xs text-slate-500">Your own name is recorded automatically as the person who scheduled it.</p></div>
         <label className="flex items-center gap-2 self-start text-sm"><input type="checkbox" name="prepInstructionsGiven" checked={prepGiven} onChange={(e) => setPrepGiven(e.target.checked)} className="h-4 w-4" />Preparation instructions given to patient</label>
-        <div className="md:col-span-2"><label className="label" htmlFor="prepInstructionsNote">Preparation note</label><input id="prepInstructionsNote" name="prepInstructionsNote" className="input" defaultValue={initial.prepInstructionsNote ?? ""} placeholder="e.g. fast 4 hours, bring previous scans" /></div>
+        <div className="md:col-span-2"><label className="label" htmlFor="prepInstructionsNote">Preparation note <span className="font-normal normal-case text-slate-500">– filled from the examinations; edit if needed</span></label>
+          <textarea id="prepInstructionsNote" name="prepInstructionsNote" rows={2} className="input" value={note} onChange={(e) => { setNoteTouched(true); setNote(e.target.value); }} placeholder="Select the examination(s) first" /></div>
+        {selected.length > 0 && (
+          <details className="rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-sm md:col-span-3" open>
+            <summary className="cursor-pointer font-semibold text-brand-900">Preparation to tell the patient {!ins.approved && <span className="ml-2 rounded bg-amber-200 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-900">Draft – awaiting approval</span>}</summary>
+            <p className="mt-2 font-semibold">Arrive {ins.arriveEarly} minutes before the appointment time.</p>
+            {ins.specific.map((e) => <div key={e.id} className="mt-2"><div className="font-semibold">{e.name}</div><ul className="ml-5 list-disc">{lines(e.patient_instructions).map((l, i) => <li key={i}>{l}</li>)}</ul></div>)}
+            {ins.specific.length === 0 && <p className="mt-2">No special preparation for {selected.length > 1 ? "these examinations" : "this examination"}.</p>}
+            {ins.contrast && <div className="mt-2"><div className="font-semibold">{ins.contrast.title}</div><ul className="ml-5 list-disc">{lines(ins.contrast.body).map((l, i) => <li key={i}>{l}</li>)}</ul></div>}
+            {ins.general && <div className="mt-2"><div className="font-semibold">{ins.general.title}</div><ul className="ml-5 list-disc">{lines(ins.general.body).map((l, i) => <li key={i}>{l}</li>)}</ul></div>}
+            <p className="mt-2 text-xs text-slate-500">After booking, print the instruction sheet or send it by SMS / WhatsApp from the appointment page.</p>
+          </details>
+        )}
         {contrast ? <>
           <div><label className="label" htmlFor="renalTestStatus">Renal function test *</label>
             <select id="renalTestStatus" name="renalTestStatus" className="input" value={renal === "NOT_REQUIRED" ? "PENDING" : renal} onChange={(e) => setRenal(e.target.value)}>

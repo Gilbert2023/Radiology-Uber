@@ -26,7 +26,7 @@ import {
 import { administerContrastAction } from "../../contrast/actions";
 import { getAppointmentAudit, loadLookups } from "@/server/appointmentAudit";
 import { AppointmentAuditTrail } from "@/components/AppointmentAuditTrail";
-import { ScrollText } from "lucide-react";
+import { ScrollText, FileText } from "lucide-react";
 
 export const metadata = { title: "Patient journey" };
 
@@ -83,6 +83,7 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
         actions={<>
           <StatusPill status={ds} />
           {a.is_demo && <DemoTag />}
+          {has("appointments.view") && <Link href={`/appointments/${id}/instructions`} className="btn-secondary"><FileText className="h-4 w-4" />Patient instructions</Link>}
           {has("appointments.manage") && !["SCANNING", "SCANNED", "COMPLETED", "INCOMPLETE", "CANCELLED", "NO_SHOW"].includes(a.status) && <Link href={`/appointments/${id}/edit`} className="btn-secondary"><Pencil className="h-4 w-4" />Edit</Link>}
           {has("appointments.manage") && (preScan || a.status === "BOOKED") ? (
             <Modal title="Cancel appointment" trigger={<><XCircle className="h-4 w-4" />Cancel</>} triggerClass="btn-secondary">
@@ -527,7 +528,7 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
         {/* Side column */}
         <div className="space-y-4">
           <Card title="Patient">
-            <DL cols={1} items={[["Name", <Link key="n" href={`/patients/${a.patient_id}`} className="link">{a.full_name}</Link>], ["MRN", a.mrn], ["Date of birth", `${fmtDate(a.dob)} (${age} y)`], ["Sex", labelize(a.sex)], ["Contact", a.phone]]} />
+            <DL cols={1} items={[["Name", <Link key="n" href={`/patients/${a.patient_id}`} className="link">{a.full_name}</Link>], ["Patient number", a.mrn_is_local ? `${a.mrn} (MRI number – no hospital number given)` : a.mrn], a.dob_estimated ? ["Age", `${age} years (given at booking)`] : ["Date of birth", `${fmtDate(a.dob)} (${age} y)`], ["Sex", labelize(a.sex)], ["Contact", a.phone]]} />
           </Card>
           {waited !== null && waited >= settings.waitAlertMinutes && <Notice tone="danger" title="Long waiting time"><AlertTriangle className="mr-1 inline h-4 w-4" />Patient has waited {fmtMinutes(waited)} (threshold {settings.waitAlertMinutes} min).</Notice>}
           <Card title="Journey timeline" icon={History}>
