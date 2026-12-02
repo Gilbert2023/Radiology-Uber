@@ -5,6 +5,7 @@ import * as wf from "../src/server/services/workflow";
 import { createImplant, recordVerification } from "../src/server/services/implants";
 import { DomainError, ForbiddenError } from "../src/server/errors";
 import { SCREENING_QUESTIONS } from "../src/lib/constants";
+import { ageFromDob } from "../src/lib/time";
 
 before(setup);
 after(teardown);
@@ -281,7 +282,7 @@ describe("Automatic appointment audit trail", () => {
 });
 
 describe("Simple booking (details typed from the main hospital system)", () => {
-  const typed = (mrn: string, extra: Record<string, unknown> = {}) => ({ patientName: "Ama Typed Mensah", patientMrn: mrn, patientDob: "1985-03-02", patientSex: "FEMALE", ...extra });
+  const typed = (mrn: string, extra: Record<string, unknown> = {}) => ({ patientName: "Ama Typed Mensah", patientMrn: mrn, patientAge: "41", patientSex: "FEMALE", patientPhone: "024 555 0101", ...extra });
 
   test("books without prior registration; same patient number reuses the record; a mismatch is rejected", async () => {
     const rec = await actor("receptionist1");
@@ -293,8 +294,28 @@ describe("Simple booking (details typed from the main hospital system)", () => {
     assert.equal(row.mrn, mrn); assert.equal(row.requested_by, "Ward 3 nurse"); assert.equal(row.prep_instructions_given, true); assert.equal(row.booked_by, rec.userId);
     const b = await wf.createAppointment(rec, { ...typed(mrn), examTypeId: ex.id, scannerId: sc.id, date: day, time: "11:00", priority: "ROUTINE" } as any);
     assert.equal(b.patient_id, a.patient_id);
-    await rejects(wf.createAppointment(rec, { ...typed(mrn, { patientDob: "1990-01-01" }), examTypeId: ex.id, scannerId: sc.id, date: day, time: "12:00", priority: "ROUTINE" } as any), /date of birth|different/i);
-    await rejects(wf.createAppointment(rec, { patientName: "No Number", examTypeId: ex.id, scannerId: sc.id, date: day, time: "13:00", priority: "ROUTINE" } as any), /number|required/i);
+    await rejects(wf.createAppointment(rec, { ...typed(mrn, { patientAge: "60" }), examTypeId: ex.id, scannerId: sc.id, date: day, time: "12:00", priority: "ROUTINE" } as any), /already recorded/i);
+    // phone is required; age is required
+    await rejects(wf.createAppointment(rec, { ...typed(mrn, { patientPhone: "" }), examTypeId: ex.id, scannerId: sc.id, date: day, time: "13:00", priority: "ROUTINE" } as any), /phone/i);
+    await rejects(wf.createAppointment(rec, { ...typed(mrn, { patientPhone: "12345" }), examTypeId: ex.id, scannerId: sc.id, date: day, time: "13:00", priority: "ROUTINE" } as any), /valid phone/i);
+    await rejects(wf.createAppointment(rec, { ...typed(mrn, { patientAge: "" }), examTypeId: ex.id, scannerId: sc.id, date: day, time: "13:00", priority: "ROUTINE" } as any), /age/i);
+  });
+
+  test("age instead of date of birth; patient number optional (local MRI number, reuse by phone)", async () => {
+    const rec = await actor("receptionist1");
+    const sc = await testScanner("TEST no number"); const ex = await examType("KNEE"); const day = nextOperatingDay();
+    const phone = `020 ${String(Date.now()).slice(-7)}`;
+    const base = { patientName: "Kwame No-Number", patientAge: "35", patientSex: "MALE", patientPhone: phone, examTypeId: ex.id, scannerId: sc.id, date: day, priority: "ROUTINE" };
+    const a = await wf.createAppointment(rec, { ...base, time: "08:00" } as any);
+    const p = await one(`SELECT p.* , p.dob::text AS d FROM patients p JOIN appointments a ON a.patient_id=p.id WHERE a.id=$1`, [a.id]);
+    assert.match(p.mrn, /^MRI-\d{6}$/); assert.equal(p.mrn_is_local, true); assert.equal(p.dob_estimated, true);
+    assert.equal(ageFromDob(p.d), 35);
+    // same phone (in +233 form) + same name + same age → same patient
+    const b = await wf.createAppointment(rec, { ...base, patientPhone: "+233 " + phone.slice(1), time: "09:00" } as any);
+    assert.equal(b.patient_id, a.patient_id);
+    // same phone but a different person (name) → new patient
+    const c = await wf.createAppointment(rec, { ...base, patientName: "Akosua Other", patientSex: "FEMALE", patientAge: "8", time: "10:00" } as any);
+    assert.notEqual(c.patient_id, a.patient_id);
   });
 
   test("several examinations and body regions in one appointment", async () => {
@@ -350,5 +371,29 @@ describe("Simple booking (details typed from the main hospital system)", () => {
     assert.ok(trail.length >= 2, "implant readiness changes are in the appointment audit trail");
     const evs = await q(`SELECT event FROM workflow_events WHERE appointment_id=$1 AND event='IMPLANT_CHECK'`, [a.id]);
     assert.ok(evs.length >= 3);
+  });
+});
+
+describe("Patient preparation instructions", () => {
+  test("instructions per examination, contrast block, arrival time, SMS; edits go back to draft; approval needs permission", async () => {
+    const { composeInstructions, prepNote, smsText } = await import("../src/lib/instructions");
+    const ins = await import("../src/server/services/instructions");
+    const blocks = await ins.getBlocks();
+    const mre = await examType("MRE"), knee = await examType("KNEE");
+    const exams = await ins.getExamInstructions([mre.id, knee.id]);
+    const c = composeInstructions(exams, blocks, true);
+    assert.equal(c.arriveEarly, 60);
+    assert.deepEqual(c.specific.map((e) => e.code), ["MRE"], "knee has no special preparation");
+    assert.ok(c.contrast && c.general); assert.equal(c.approved, false);
+    assert.match(prepNote(exams, true), /4–6 hours.*eGFR/);
+    assert.match(smsText({ hospital: "The Bank Hospital", patientName: "Ama Mensah", exams, blocks, contrast: true, when: "Monday", phone: "030 000 0000" }), /Dear Ama.*arrive 60 minutes early/);
+    const sup = await actor("supervisor"), nurse = await actor("nurse1");
+    await rejects(ins.approveExamInstructions(nurse, knee.id), /prep.protocols.approve/, ForbiddenError);
+    await ins.approveExamInstructions(sup, knee.id);
+    assert.equal((await one(`SELECT patient_instructions_status FROM exam_types WHERE id=$1`, [knee.id])).patient_instructions_status, "APPROVED");
+    await ins.saveExamInstructions(sup, knee.id, { patientInstructions: "No special preparation is needed for this scan.\nWear loose clothing.", patientSms: "Wear loose clothing.", arriveEarlyMin: "30" });
+    assert.equal((await one(`SELECT patient_instructions_status FROM exam_types WHERE id=$1`, [knee.id])).patient_instructions_status, "DRAFT", "edit returns to draft");
+    await ins.approveBlock(sup, "GENERAL");
+    assert.equal((await ins.getBlocks()).find((b) => b.key === "GENERAL")!.status, "APPROVED");
   });
 });

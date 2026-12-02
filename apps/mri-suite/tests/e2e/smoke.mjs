@@ -99,7 +99,8 @@ for (const [u, path] of Object.entries(landing)) {
   const mrn = `E2E-${Date.now()}`;
   await page.fill("#patientName", "Kofi E2E Typed");
   await page.fill("#patientMrn", mrn);
-  await page.fill("#patientDob", "1979-07-14");
+  await page.fill("#patientAge", "47");
+  await page.fill("#patientPhone", "024 123 4567");
   await page.selectOption("#patientSex", "MALE");
   // Two examinations in one appointment; renal test fields hidden while contrast is not required
   await page.fill("input[aria-label='Filter examinations']", "Brain");
@@ -107,6 +108,7 @@ for (const [u, path] of Object.entries(landing)) {
   await page.fill("input[aria-label='Filter examinations']", "Cervical");
   await page.locator("[aria-label=Examinations] label").first().locator("input").check();
   check(await page.locator("#renalTestStatus").count() === 0, "renal test fields hidden when contrast is not required");
+  check(/Preparation to tell the patient/.test(await page.textContent("body")) && (await page.inputValue("#prepInstructionsNote")).length > 0, "preparation instructions shown and note filled at booking");
   check((await page.locator("input[name='bodyRegions[]']:checked").count()) === 2, "body regions filled from both examinations");
   await page.fill("#requestedBy", "Outpatient clinic");
   await page.check("input[name=prepInstructionsGiven]");
@@ -120,6 +122,12 @@ for (const [u, path] of Object.entries(landing)) {
   check(t.includes(mrn) && /Outpatient clinic/.test(t), "appointment booked from typed patient details (no registration step)");
   check(/Implant checklist/.test(t) && /scanning locked/i.test(t), "declared implant shows the checklist and locks scanning");
   check(/MRI Brain \+ MRI Cervical spine/.test(t), "appointment shows both examinations");
+  await page.click("a:has-text('Patient instructions')");
+  await page.waitForURL(/\/instructions$/);
+  const it = await page.textContent("[aria-label='Instruction sheet']");
+  check(/Please arrive by/.test(it) && /For every MRI scan/.test(it), "printable instruction sheet");
+  check((await page.locator("a[href^='https://wa.me/233241234567']").count()) === 1, "WhatsApp link uses the patient's phone");
+  check(/MRI-\d{6}|E2E-/.test(it), "patient number shown on the sheet");
   await ctx.close();
 }
 

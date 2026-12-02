@@ -5,3 +5,8 @@ import { savePrepProtocol, approvePrepProtocol } from "@/server/services/protoco
 type A = (p: ActionResult | null, fd: FormData) => Promise<ActionResult>;
 export const savePrepProtocolAction: A = async (_, fd) => runAction(async (actor) => { const o = formToObject(fd); await savePrepProtocol(actor, o.id, o as any); return "Preparation protocol saved as draft (requires approval)."; }, "/preparation");
 export const approvePrepProtocolAction: A = async (_, fd) => runAction(async (actor) => { await approvePrepProtocol(actor, String(fd.get("id"))); return "Preparation protocol approved."; }, "/preparation");
+import { saveBlock, approveBlock, saveExamInstructions, approveExamInstructions } from "@/server/services/instructions";
+export const saveBlockAction: A = async (_, fd) => runAction(async (actor) => { const o = formToObject(fd); await saveBlock(actor, o.key, o); return "Saved as draft – needs approval before use."; }, ["/preparation", "/appointments"]);
+export const approveBlockAction: A = async (_, fd) => runAction(async (actor) => { await approveBlock(actor, String(fd.get("key"))); return "Instructions approved."; }, ["/preparation", "/appointments"]);
+export const saveExamInstructionsAction: A = async (_, fd) => runAction(async (actor) => { const o = formToObject(fd); await saveExamInstructions(actor, o.id, o); return "Saved as draft – needs approval before use."; }, ["/preparation", "/appointments"]);
+export const approveExamInstructionsAction: A = async (_, fd) => runAction(async (actor) => { await approveExamInstructions(actor, String(fd.get("id"))); return "Instructions approved."; }, ["/preparation", "/appointments"]);

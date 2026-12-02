@@ -1,6 +1,8 @@
 // Seeds reference data (always) and clearly-labelled SYNTHETIC demonstration data (unless --reference-only).
 // No real patient information is used anywhere. All demo patients have MRNs starting "DEMO-".
 import "./loadenv";
+import fs from "node:fs";
+import path from "node:path";
 import bcrypt from "bcryptjs";
 import type { PoolClient } from "pg";
 import { getPool } from "../src/lib/db";
@@ -105,6 +107,10 @@ export async function seed({ referenceOnly = false, quiet = false, today = local
       const r = await ins(db, "exam_types", { code, name, body_region: region, default_duration_min: dur, contrast_default: contrast, prep_protocol_id: prepIds[prep] });
       exams.push({ id: r.id, code, region, dur, contrast, name });
     }
+    // Patient preparation instructions per examination (same text as migration 006).
+    const m006 = fs.readFileSync(path.join(process.cwd(), "db", "migrations", "006_patient_instructions_and_age.sql"), "utf8");
+    await db.query(m006.slice(m006.indexOf("-- BEGIN exam instructions"), m006.indexOf("-- END exam instructions")));
+    await db.query(`UPDATE prep_protocols SET fasting_hours = 4 WHERE exam_category = 'Pelvis' AND fasting_hours IS NULL`);
 
     const categories: Record<string, string[]> = {
       Cardiac: ["Pacemaker", "Implantable cardioverter defibrillator (ICD)", "Cardiac resynchronisation therapy (CRT) device", "Implantable loop recorder", "Prosthetic heart valve / annuloplasty ring", "Cardiac vascular device"],
