@@ -11,13 +11,14 @@
 //| loss stop, max trades/day, spread + session filters,             |
 //| break-even and ATR trailing stop.                                |
 //|                                                                  |
-//| Small accounts ($10-$50): use an Exness Standard CENT account    |
-//| (symbol usually XAUUSDc) so position sizes can stay small.       |
+//| Small USD accounts ($10-$50): min lot 0.01 = $1 per $1 gold move.|
+//| "Small account" settings allow the min lot and tighten the stop  |
+//| so one loss stays within InpHardMaxRiskPct of the balance.       |
 //|                                                                  |
 //| TEST ON A DEMO ACCOUNT FIRST. No strategy guarantees profit.     |
 //+------------------------------------------------------------------+
 #property copyright "Starter template - use at your own risk"
-#property version   "2.00"
+#property version   "2.10"
 
 #include <Trade\Trade.mqh>
 
@@ -53,9 +54,11 @@ input double InpTrail_ATR         = 1.0;
 
 input group "Risk & money"
 input double InpRiskPct           = 1.0;   // % of balance per trade (compounds as balance grows)
-input bool   InpAllowMinLot       = false; // If calculated lot < broker minimum, use minimum...
-input double InpHardMaxRiskPct    = 5.0;   // ...but only if that risks no more than this %
-input double InpMaxDailyLossPct   = 4.0;   // Close all + stop for the day at this loss
+input bool   InpAllowMinLot       = true;  // Small account: if lot < broker minimum, use minimum...
+input double InpHardMaxRiskPct    = 10.0;  // ...but never risk more than this % on one trade
+input bool   InpFitStopToRisk     = true;  // Small account: tighten stop so min lot fits the hard max
+input double InpFitMinSL_ATR      = 0.3;   // Tightest stop allowed when fitting (x ATR)
+input double InpMaxDailyLossPct   = 15.0;  // No new trades today after closed losses reach this %
 input int    InpMaxTradesPerDay   = 4;
 input int    InpMaxSpreadPts      = 350;   // Skip entries if spread is wider (points)
 
@@ -171,41 +174,15 @@ void TodayStats(double &closedPnL, int &entries)
    }
 }
 
-double FloatingPnL()
-{
-   double p = 0;
-   for(int i = PositionsTotal() - 1; i >= 0; i--)
-      if(PositionGetTicket(i) > 0 && IsMine())
-         p += PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
-   return p;
-}
-
-void CloseAll()
-{
-   for(int i = PositionsTotal() - 1; i >= 0; i--)
-   {
-      ulong tk = PositionGetTicket(i);
-      if(tk > 0 && IsMine()) trade.PositionClose(tk);
-   }
-}
-
+// Blocks new entries once today's closed losses reach the limit.
+// Open trades are left to their own stop loss.
 bool DailyLossHit()
 {
    double closed; int entries;
    TodayStats(closed, entries);
-   double total    = closed + FloatingPnL();
    double startBal = AccountInfoDouble(ACCOUNT_BALANCE) - closed;
    if(startBal <= 0) return true;
-   if(total <= -startBal * InpMaxDailyLossPct / 100.0)
-   {
-      if(CountOpen() > 0)
-      {
-         PrintFormat("Daily loss limit hit (%.2f). Closing positions, no more trades today.", total);
-         CloseAll();
-      }
-      return true;
-   }
-   return false;
+   return closed <= -startBal * InpMaxDailyLossPct / 100.0;
 }
 
 bool InSession()
@@ -395,15 +372,23 @@ void DrawSetup(bool isBuy, const Setup &st)
 //+------------------------------------------------------------------+
 //| Position sizing & orders                                         |
 //+------------------------------------------------------------------+
-double LotSize(double slDist, bool isBuy, double price)
+// Account-currency loss for 1 lot moving 1.0 in price
+double MoneyPerUnitPerLot()
 {
    double tickVal  = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE_LOSS);
    if(tickVal <= 0) tickVal = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
    double tickSize = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
-   if(tickVal <= 0 || tickSize <= 0 || slDist <= 0) return 0;
+   if(tickVal <= 0 || tickSize <= 0) return 0;
+   return tickVal / tickSize;
+}
+
+double LotSize(double slDist, bool isBuy, double price)
+{
+   double perUnit = MoneyPerUnitPerLot();
+   if(perUnit <= 0 || slDist <= 0) return 0;
 
    double bal        = AccountInfoDouble(ACCOUNT_BALANCE);
-   double lossPerLot = slDist / tickSize * tickVal;
+   double lossPerLot = slDist * perUnit;
    double lots       = bal * InpRiskPct / 100.0 / lossPerLot;
 
    double step = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
@@ -418,7 +403,7 @@ double LotSize(double slDist, bool isBuy, double price)
          lots = minL;
       else
       {
-         PrintFormat("Skipped: min lot would risk %.1f%% of balance (limit %.1f%%). Use a cent account or a bigger balance.",
+         PrintFormat("Skipped: min lot would risk %.1f%% of balance (limit %.1f%%). Balance too small for this stop.",
                      minRiskPct, InpAllowMinLot ? InpHardMaxRiskPct : InpRiskPct);
          return 0;
       }
@@ -451,6 +436,29 @@ void OpenTrade(bool isBuy, double sl, double atr, int score)
    {
       Print("Skipped: stop would be wider than max ATR multiple");
       return;
+   }
+
+   // Small account: shrink the stop so the minimum lot stays within the hard max risk
+   if(InpFitStopToRisk && InpAllowMinLot)
+   {
+      double perUnit = MoneyPerUnitPerLot();
+      double minL    = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
+      double bal     = AccountInfoDouble(ACCOUNT_BALANCE);
+      if(perUnit > 0 && minL > 0)
+      {
+         double maxDist   = bal * InpHardMaxRiskPct / 100.0 / (minL * perUnit);
+         double floorDist = MathMax(atr * InpFitMinSL_ATR, minStop);
+         if(slDist > maxDist)
+         {
+            if(maxDist < floorDist)
+            {
+               PrintFormat("Skipped: balance %.2f too small. Tightest safe stop %.2f would risk %.1f%% at min lot.",
+                           bal, floorDist, floorDist * minL * perUnit / bal * 100.0);
+               return;
+            }
+            slDist = maxDist * 0.995;  // stay just under the cap
+         }
+      }
    }
 
    sl        = NormalizeDouble(isBuy ? price - slDist : price + slDist, _Digits);
