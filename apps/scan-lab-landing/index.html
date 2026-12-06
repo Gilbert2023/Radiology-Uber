@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Larmor Lab — MRI reference and scan simulator</title>
+<style>
+  :root {
+    --bg: #04121f; --bg2: #072338; --panel: #061a2b; --line: #12405e;
+    --cyan: #34d6ea; --cyan-dim: #1e8fa3; --text: #eaf6fb; --muted: #9fbccb; --amber: #f2b441;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+    color: var(--text);
+    background: radial-gradient(1200px 700px at 20% -10%, #0d4a6e 0%, transparent 60%),
+                linear-gradient(180deg, var(--bg2), var(--bg) 70%);
+    min-height: 100vh;
+  }
+  a { color: var(--cyan); }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 460px; min-height: 100vh; }
+
+  /* top bar */
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .02em; }
+  .brand svg { width: 28px; height: 28px; }
+
+  /* left column */
+  main { padding: 32px 56px 80px; max-width: 760px; }
+  h1 { font-size: clamp(44px, 6vw, 76px); line-height: 1.02; margin: 56px 0 20px; letter-spacing: -0.02em; }
+  .lead { font-size: 20px; line-height: 1.5; color: #cfe6f0; max-width: 620px; margin: 0 0 40px; }
+  .eyebrow { color: var(--cyan); font-size: 12px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; margin: 0 0 6px; }
+  h2 { font-size: 30px; margin: 0 0 8px; }
+  .sub { color: #cfe6f0; margin: 0 0 18px; }
+
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .tab {
+    text-align: left; display: flex; gap: 16px; align-items: center; position: relative;
+    background: rgba(8, 40, 60, .55); border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px 16px; color: var(--text); cursor: pointer; font: inherit;
+  }
+  .tab[aria-selected="true"] { border-color: var(--cyan); background: rgba(20, 90, 115, .45); box-shadow: 0 0 0 1px rgba(52,214,234,.25) inset; }
+  .tab .num { font-size: 22px; font-weight: 800; color: var(--cyan); }
+  .tab b { display: block; font-size: 15px; }
+  .tab small { color: var(--muted); }
+  .tab .dur { position: absolute; top: 10px; right: 12px; font-size: 12px; color: var(--muted); }
+
+  .demo { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #020b14; }
+  .console { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 10px; color: #b8d4e0; padding: 10px; }
+  .console .bar { display: flex; justify-content: space-between; color: var(--amber); padding: 4px 6px; border-bottom: 1px solid #10314a; }
+  .console .head { display: grid; grid-template-columns: 1.2fr .8fr .8fr 1fr 1fr .7fr; gap: 6px; padding: 8px 6px; border-bottom: 1px solid #10314a; align-items: center; }
+  .console .head .t { font-size: 18px; color: #fff; text-align: right; }
+  .console .active-tab { background: #0b3a55; color: #fff; text-align: center; padding: 6px; border-radius: 4px; }
+  .grid { display: grid; grid-template-columns: 1fr 1.25fr 1.25fr 1.1fr; gap: 6px; padding-top: 6px; }
+  .pane { border: 1px solid #10314a; border-radius: 4px; padding: 6px; background: #041522; }
+  .pane h4 { margin: 0 0 6px; font-size: 9px; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; }
+  .series { border: 1px solid #10314a; border-radius: 3px; padding: 5px; margin-bottom: 5px; }
+  .series.on { border-color: var(--amber); background: rgba(242,180,65,.08); }
+  .ok { color: #4ade80; } .warn { color: var(--amber); }
+  .viewer { background: #000; border-radius: 3px; aspect-ratio: 1 / 1; display: block; width: 100%; }
+  .controls { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: #031019; border-top: 1px solid #10314a; color: var(--muted); font-size: 13px; }
+  .controls button { background: none; border: 0; color: #fff; font-size: 16px; cursor: pointer; }
+  .progress { flex: 1; height: 4px; background: #183a50; border-radius: 2px; overflow: hidden; }
+  .progress i { display: block; height: 100%; width: 0; background: var(--cyan); transition: width .3s linear; }
+
+  .steps { border: 1px solid var(--line); border-top: 0; border-radius: 0 0 12px 12px; padding: 18px; background: rgba(6,26,43,.7); margin-top: -8px; }
+  .steps h3 { margin: 8px 0 6px; font-size: 18px; }
+  .steps p { margin: 0; color: #cfe6f0; line-height: 1.55; }
+
+  .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 36px; }
+  .feature { border: 1px solid var(--line); border-radius: 10px; padding: 16px; background: rgba(6,26,43,.55); }
+  .feature b { display: block; margin-bottom: 6px; }
+  .feature span { color: var(--muted); font-size: 14px; line-height: 1.5; }
+
+  /* right column */
+  aside {
+    position: sticky; top: 0; align-self: start; height: 100vh; overflow-y: auto;
+    background: rgba(3, 18, 32, .92); border-left: 1px solid var(--line); padding: 28px 28px 40px;
+  }
+  .pill { display: inline-block; background: var(--cyan); color: #032; font-weight: 800; font-size: 12px; letter-spacing: .06em; padding: 5px 12px; border-radius: 999px; text-transform: uppercase; }
+  aside h3 { font-size: 20px; margin: 14px 0 18px; }
+  .label { color: #cfe6f0; font-size: 14px; margin-bottom: 10px; }
+  .plan { display: flex; gap: 16px; align-items: center; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 10px; cursor: pointer; background: rgba(6,30,48,.6); }
+  .plan input { appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #444; border: 2px solid #666; margin: 0; flex: none; }
+  .plan input:checked { background: var(--cyan); border-color: #bff4fb; box-shadow: 0 0 0 3px rgba(52,214,234,.25); }
+  .plan:has(input:checked) { border-color: var(--cyan); background: rgba(16,70,92,.6); }
+  .plan .name { font-size: 14px; font-weight: 600; }
+  .plan .price { font-size: 26px; font-weight: 800; }
+  .plan .per { font-size: 13px; color: #cfe6f0; margin-left: 6px; font-weight: 500; }
+  .summary { font-weight: 700; font-size: 14px; margin: 16px 0 10px; }
+  .fine { font-size: 12px; color: #b5cdd9; line-height: 1.6; margin: 0 0 22px; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 0 0 22px; }
+  .toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 24px; }
+  .btn { font: inherit; font-weight: 600; padding: 13px; border-radius: 8px; cursor: pointer; border: 1px solid var(--cyan-dim); background: transparent; color: var(--text); }
+  .btn.primary, .toggle .btn[aria-pressed="true"] { background: var(--cyan); color: #032; border-color: var(--cyan); }
+  form h3 { margin: 0 0 6px; }
+  form p { margin: 0 0 18px; font-size: 13px; color: #cfe6f0; }
+  label { display: block; font-size: 14px; margin: 12px 0 6px; }
+  input[type=text], input[type=email], input[type=password] {
+    width: 100%; padding: 12px; border-radius: 8px; border: 1px solid var(--line);
+    background: #03111d; color: var(--text); font: inherit;
+  }
+  input:focus { outline: 2px solid var(--cyan); outline-offset: 1px; }
+  form .btn.primary { width: 100%; margin-top: 20px; }
+  .msg { margin-top: 12px; font-size: 13px; color: var(--cyan); min-height: 1em; }
+
+  @media (max-width: 1000px) {
+    .layout { grid-template-columns: 1fr; }
+    aside { position: static; height: auto; border-left: 0; border-top: 1px solid var(--line); }
+    main { padding: 24px; }
+    .features { grid-template-columns: 1fr; }
+    .grid { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <main>
+    <div class="brand">
+      <svg viewBox="0 0 32 32" fill="none" stroke="#34d6ea" stroke-width="2"><circle cx="16" cy="16" r="13"/><path d="M3 16c4-8 8 8 13 0s9 8 13 0"/></svg>
+      Larmor Lab
+    </div>
+
+    <h1>Plan the scan.<br>Understand the signal.</h1>
+    <p class="lead">A complete MRI clinical reference and a hands-on scan simulator, together in one workspace built for radiographers and residents.</p>
+
+    <p class="eyebrow">Inside the membership</p>
+    <h2>Take the tour.</h2>
+    <p class="sub">Begin with the simulator, then explore the reference library.</p>
+
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" aria-selected="true" data-tab="0">
+        <span class="num">01</span><span><b>Scan simulator</b><small>Plan, acquire, compare.</small></span><span class="dur">1:36</span>
+      </button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="1">
+        <span class="num">02</span><span><b>Workspace tour</b><small>Find your way around.</small></span><span class="dur">1:30</span>
+      </button>
+    </div>
+
+    <div class="demo">
+      <div class="console" aria-label="Simulator preview">
+        <div class="bar"><span>TRAINING SIMULATOR</span><span>NOT FOR CLINICAL USE</span><span>v2.4 · ON-DEMAND PROTOCOLS</span></div>
+        <div class="head">
+          <span><b style="color:#fff">Console</b><br>Larmor Lab</span>
+          <span style="text-align:center">REGISTER</span>
+          <span class="active-tab">SCAN</span>
+          <span>PATIENT<br><span style="color:#fff">TRAINING ADULT-01</span></span>
+          <span>EXAM<br><span style="color:#fff" id="examName">LEFT KNEE</span></span>
+          <span class="t" id="clock">18:34</span>
+        </div>
+        <div class="grid">
+          <div class="pane">
+            <h4>Workflow · <span id="examShort">Left knee</span></h4>
+            <div class="series"><span class="ok">● Acquired</span><br>3-Plane Localizer</div>
+            <div class="series on"><span class="warn">● Needs review</span><br>PD Sagittal · FS</div>
+            <div class="series">○ Not prescribed<br>PD Coronal FS</div>
+            <div class="series">○ Not prescribed<br>T1 Axial</div>
+          </div>
+          <div class="pane"><h4>Sagittal · planning</h4><svg class="viewer" viewBox="0 0 100 100" id="sag"></svg></div>
+          <div class="pane"><h4>Coronal · planning</h4><svg class="viewer" viewBox="0 0 100 100" id="cor"></svg></div>
+          <div class="pane"><h4>Acquisition monitor</h4><svg class="viewer" viewBox="0 0 100 100" id="mon"></svg>
+            <div style="margin-top:6px">Slices: <b id="sl" style="color:#fff">24</b> · TR <b style="color:#fff">2800</b> · TE <b style="color:#fff">30</b></div>
+          </div>
+        </div>
+      </div>
+      <div class="controls">
+        <button id="play" aria-label="Play">▶</button>
+        <span id="time">0:00</span>
+        <div class="progress"><i id="bar"></i></div>
+        <span id="dur">1:36</span>
+      </div>
+    </div>
+    <div class="steps">
+      <h3 id="stepTitle">1. Run a real workflow.</h3>
+      <p id="stepText">Walk a knee exam from localizer to slice planning, protocol review and acquisition. Change a parameter and watch how contrast, coverage and scan time respond.</p>
+    </div>
+
+    <div class="features">
+      <div class="feature"><b>Protocol library</b><span>Body-region protocols with positioning, coil choice and planning lines.</span></div>
+      <div class="feature"><b>Physics, visualised</b><span>See how TR, TE, flip angle and FOV change the image as you adjust them.</span></div>
+      <div class="feature"><b>Safety checklists</b><span>Implant screening, contrast and renal function guidance in one place.</span></div>
+    </div>
+  </main>
+
+  <aside>
+    <span class="pill">7-day free trial on every plan</span>
+    <h3>One membership. Everything included.</h3>
+    <div class="label">Choose your billing period</div>
+    <div id="plans">
+      <label class="plan"><input type="radio" name="plan" value="monthly" data-price="59" data-period="month" checked>
+        <span><span class="name">Monthly</span><br><span class="price">$59</span><span class="per">USD / month</span></span></label>
+      <label class="plan"><input type="radio" name="plan" value="6m" data-price="179" data-period="6 months">
+        <span><span class="name">6 months</span><br><span class="price">$179</span><span class="per">USD / 6 months</span></span></label>
+      <label class="plan"><input type="radio" name="plan" value="yearly" data-price="279" data-period="year">
+        <span><span class="name">Yearly</span><br><span class="price">$279</span><span class="per">USD / year</span></span></label>
+    </div>
+    <div class="summary" id="summary">7 days free, then $59 USD every month.</div>
+    <p class="fine">Every plan includes the full reference library and the scan simulator. A card is required. The plan you choose is charged when the trial ends and renews each period. Cancel before the trial ends and you won't be charged; manage renewals any time from Billing.</p>
+    <hr>
+    <div class="toggle">
+      <button class="btn" aria-pressed="true" data-mode="register">Register</button>
+      <button class="btn" aria-pressed="false" data-mode="login">Log in</button>
+    </div>
+    <form id="auth" novalidate>
+      <h3 id="formTitle">Create your Larmor Lab account</h3>
+      <p id="formSub">Create an account, then start your 7-day trial at checkout.</p>
+      <div id="nameRow"><label for="name">Name</label><input type="text" id="name" autocomplete="name"></div>
+      <label for="email">Email</label><input type="email" id="email" autocomplete="email" required>
+      <label for="pw">Password</label><input type="password" id="pw" autocomplete="new-password" minlength="8" required>
+      <button class="btn primary" type="submit" id="submit">Create account</button>
+      <div class="msg" id="msg" role="status"></div>
+    </form>
+  </aside>
+</div>
+
+<script>
+// --- Pricing summary
+const summary = document.getElementById('summary');
+document.querySelectorAll('input[name=plan]').forEach(r => r.addEventListener('change', () => {
+  const p = r.dataset.period;
+  summary.textContent = `7 days free, then $${r.dataset.price} USD every ${p === 'month' ? 'month' : p === 'year' ? 'year' : p}.`;
+}));
+
+// --- Register / login toggle
+let mode = 'register';
+document.querySelectorAll('.toggle .btn').forEach(b => b.addEventListener('click', () => {
+  mode = b.dataset.mode;
+  document.querySelectorAll('.toggle .btn').forEach(x => x.setAttribute('aria-pressed', x === b));
+  const reg = mode === 'register';
+  document.getElementById('nameRow').hidden = !reg;
+  document.getElementById('formTitle').textContent = reg ? 'Create your Larmor Lab account' : 'Welcome back';
+  document.getElementById('formSub').textContent = reg ? 'Create an account, then start your 7-day trial at checkout.' : 'Log in to continue to your workspace.';
+  document.getElementById('submit').textContent = reg ? 'Create account' : 'Log in';
+  document.getElementById('pw').autocomplete = reg ? 'new-password' : 'current-password';
+  document.getElementById('msg').textContent = '';
+}));
+document.getElementById('auth').addEventListener('submit', e => {
+  e.preventDefault();
+  const email = document.getElementById('email').value.trim();
+  const pw = document.getElementById('pw').value;
+  const msg = document.getElementById('msg');
+  if (mode === 'register' && !document.getElementById('name').value.trim()) return msg.textContent = 'Please enter your name.';
+  if (!/^\S+@\S+\.\S+$/.test(email)) return msg.textContent = 'Please enter a valid email.';
+  if (pw.length < 8) return msg.textContent = 'Password must be at least 8 characters.';
+  const plan = document.querySelector('input[name=plan]:checked').value;
+  // Hook up your backend / payment provider here.
+  msg.textContent = mode === 'register' ? `Account form ready — next step: checkout for the ${plan} plan (demo only).` : 'Login submitted (demo only).';
+});
+
+// --- Simulator preview drawing
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs, parent) { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); parent.appendChild(n); return n; }
+function anatomy(svg, kind) {
+  svg.innerHTML = '';
+  const g = el('g', {}, svg);
+  if (kind === 'sag') {
+    el('path', { d: 'M38 0 C34 30 40 40 44 48 C48 56 46 70 42 100 L58 100 C60 70 60 56 58 48 C56 38 60 20 56 0 Z', fill: '#9a9a9a' }, g);
+    el('ellipse', { cx: 50, cy: 49, rx: 13, ry: 6, fill: '#d8d8d8' }, g);
+    el('ellipse', { cx: 66, cy: 44, rx: 4, ry: 8, fill: '#bdbdbd' }, g);
+  } else if (kind === 'cor') {
+    el('path', { d: 'M30 0 L30 44 Q50 54 70 44 L70 0 Z', fill: '#a6a6a6' }, g);
+    el('path', { d: 'M32 100 L32 56 Q50 48 68 56 L68 100 Z', fill: '#9a9a9a' }, g);
+  } else {
+    el('path', { d: 'M40 0 C36 30 42 42 46 50 C50 58 48 70 44 100 L58 100 C60 70 60 58 58 50 C56 40 60 20 56 0 Z', fill: '#bbb' }, g);
+    el('ellipse', { cx: 51, cy: 50, rx: 12, ry: 5, fill: '#eee' }, g);
+  }
+}
+function slab(svg, angle, n) {
+  const old = svg.querySelector('.slab'); if (old) old.remove();
+  const g = el('g', { class: 'slab', transform: `rotate(${angle} 50 50)` }, svg);
+  el('rect', { x: 24, y: 28, width: 52, height: 44, fill: 'rgba(52,214,234,.12)', stroke: '#34d6ea', 'stroke-width': .6 }, g);
+  for (let i = 0; i < n; i++) { const x = 24 + (52 / (n - 1)) * i; el('line', { x1: x, y1: 28, x2: x, y2: 72, stroke: '#34d6ea', 'stroke-width': .25, opacity: .7 }, g); }
+  el('circle', { cx: 50, cy: 28, r: 2, fill: '#f2d24b' }, g);
+  el('circle', { cx: 50, cy: 72, r: 2, fill: '#f2d24b' }, g);
+}
+const sag = document.getElementById('sag'), cor = document.getElementById('cor'), mon = document.getElementById('mon');
+anatomy(sag, 'sag'); anatomy(cor, 'cor'); anatomy(mon, 'mon');
+slab(sag, -8, 12); slab(cor, 4, 12);
+const scanLine = el('line', { x1: 0, y1: 0, x2: 100, y2: 0, stroke: '#34d6ea', 'stroke-width': .8 }, mon);
+
+// --- Fake player for the two tours
+const tours = [
+  { dur: 96, steps: [
+    ['1. Run a real workflow.', 'Walk a knee exam from localizer to slice planning, protocol review and acquisition. Change a parameter and watch how contrast, coverage and scan time respond.'],
+    ['2. Plan your slices.', 'Drag the slab on the sagittal and coronal localizers. Angle, coverage and slice count update in every view at once.'],
+    ['3. Compare the result.', 'Acquire the series and compare it with the reference image to see what your choices changed.'] ] },
+  { dur: 90, steps: [
+    ['1. Find a protocol.', 'Search by body region or indication and open the positioning, coil and planning guide.'],
+    ['2. Check safety first.', 'Implant screening, renal function and contrast guidance sit next to every protocol.'],
+    ['3. Save what you use.', 'Bookmark protocols and notes so your workspace opens where you left off.'] ] }
+];
+let tour = 0, t = 0, timer = null;
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function render() {
+  const T = tours[tour];
+  document.getElementById('bar').style.width = (t / T.dur * 100) + '%';
+  document.getElementById('time').textContent = fmt(t);
+  document.getElementById('dur').textContent = fmt(T.dur);
+  const s = T.steps[Math.min(T.steps.length - 1, Math.floor(t / T.dur * T.steps.length))];
+  document.getElementById('stepTitle').textContent = s[0];
+  document.getElementById('stepText').textContent = s[1];
+  const n = 12 + Math.round(12 * Math.sin(t / 6) ** 2);
+  document.getElementById('sl').textContent = n * 2;
+  slab(sag, -8 + 6 * Math.sin(t / 5), n); slab(cor, 4 * Math.cos(t / 7), n);
+  const y = (t * 9) % 100; scanLine.setAttribute('y1', y); scanLine.setAttribute('y2', y);
+}
+function stop() { clearInterval(timer); timer = null; document.getElementById('play').textContent = '▶'; }
+document.getElementById('play').addEventListener('click', () => {
+  if (timer) return stop();
+  document.getElementById('play').textContent = '❚❚';
+  timer = setInterval(() => { t += 0.5; if (t >= tours[tour].dur) { t = 0; stop(); } render(); }, 250);
+});
+document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.tab').forEach(x => x.setAttribute('aria-selected', x === b));
+  tour = +b.dataset.tab; t = 0; stop(); render();
+}));
+setInterval(() => { const d = new Date(); document.getElementById('clock').textContent = `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }, 1000);
+render();
+</script>
+</body>
+</html>
