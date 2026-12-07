@@ -1,0 +1,9 @@
+{
+  "name": "MRI SafeScreen – The Bank Hospital",
+  "short_name": "SafeScreen",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#2C3135",
+  "theme_color": "#2C3135",
+  "icons": [{ "src": "assets/logo.png", "sizes": "447x447", "type": "image/png", "purpose": "any" }]
+}

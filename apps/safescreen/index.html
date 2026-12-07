@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2C3135">
+<title>MRI SafeScreen · The Bank Hospital</title>
+<link rel="icon" href="assets/logo.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Caveat:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- Reusable MR safety symbols (ASTM F2503 style) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="mr-unsafe" viewBox="0 0 100 100">
+      <circle cx="50" cy="50" r="44" fill="#fff" stroke="#ED0000" stroke-width="11"/>
+      <text x="50" y="62" text-anchor="middle" font-family="Inter,Arial" font-weight="800" font-size="36" fill="#111">MR</text>
+      <line x1="20" y1="80" x2="80" y2="20" stroke="#ED0000" stroke-width="10"/>
+    </symbol>
+    <symbol id="mr-conditional" viewBox="0 0 100 100">
+      <path d="M50 6 L96 90 H4 Z" fill="#FDA900" stroke="#111" stroke-width="6" stroke-linejoin="round"/>
+      <text x="50" y="78" text-anchor="middle" font-family="Inter,Arial" font-weight="800" font-size="30" fill="#111">MR</text>
+    </symbol>
+    <symbol id="mr-safe" viewBox="0 0 100 100">
+      <rect x="6" y="6" width="88" height="88" rx="8" fill="#16a34a"/>
+      <text x="50" y="62" text-anchor="middle" font-family="Inter,Arial" font-weight="800" font-size="36" fill="#fff">MR</text>
+    </symbol>
+    <symbol id="magnet" viewBox="0 0 24 24"><path fill="currentColor" d="M4 3h5v9a3 3 0 0 0 6 0V3h5v9a8 8 0 0 1-16 0V3Zm2 2v3h1V5H6Zm11 0v3h1V5h-1Z"/></symbol>
+  </defs>
+</svg>
+
+<!-- ============ LOCK SCREEN ============ -->
+<section id="lock" class="lock">
+  <div class="lock-hero">
+    <div class="field-rings"><span></span><span></span><span></span><span></span></div>
+    <img class="lock-scanner" src="assets/signa-scanner.webp" alt="MRI scanner">
+    <div class="lock-brand">
+      <img src="assets/logo.png" alt="The Bank Hospital logo" class="logo-xl">
+      <div>
+        <div class="eyebrow">The Bank Hospital · MRI Unit</div>
+        <h1>MRI <span class="amber">SafeScreen</span></h1>
+        <p>Capture any screening form, read it, flag every risk, and route it to the MRSO for sign-off.</p>
+      </div>
+    </div>
+    <div class="lock-symbols">
+      <div><svg><use href="#mr-safe"/></svg><span>MR Safe</span></div>
+      <div><svg><use href="#mr-conditional"/></svg><span>MR Conditional</span></div>
+      <div><svg><use href="#mr-unsafe"/></svg><span>MR Unsafe</span></div>
+    </div>
+  </div>
+  <form id="lockForm" class="lock-card" autocomplete="off">
+    <img src="assets/logo.png" alt="" class="logo-sm only-mobile">
+    <h2 id="lockTitle">Sign in</h2>
+    <p class="muted" id="lockHint">Enter your name and the unit PIN to unlock encrypted records on this device.</p>
+    <label>Your name<input id="staffName" required placeholder="e.g. G. Owusu" autocomplete="name"></label>
+    <label>Role
+      <select id="staffRole">
+        <option>Radiographer</option><option>MRSO</option><option>Radiologist</option><option>Nurse</option><option>Student</option>
+      </select>
+    </label>
+    <label><span id="pinLabel">Unit PIN</span><input id="pin" type="password" inputmode="numeric" minlength="4" maxlength="12" required placeholder="••••"></label>
+    <div id="lockErr" class="err" hidden></div>
+    <button class="btn btn-primary btn-lg" type="submit"><svg class="ic"><use href="#magnet"/></svg><span id="lockBtn">Unlock</span></button>
+    <p class="tiny muted">Records are encrypted on this device (AES-256). Decision support only – the MRSO / radiologist makes the final decision.</p>
+  </form>
+</section>
+
+<!-- ============ APP ============ -->
+<div id="app" hidden>
+  <header class="topbar">
+    <div class="brand">
+      <img src="assets/logo.png" alt="The Bank Hospital">
+      <div><b>MRI SafeScreen</b><small>The Bank Hospital · MRI Unit</small></div>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-view="new">New screening</button>
+      <button class="tab" data-view="records">Records <span id="pendingBadge" class="pill pill-amber" hidden></span></button>
+      <button class="tab" data-view="settings">Settings</button>
+    </nav>
+    <div class="top-right">
+      <span id="netPill" class="pill pill-green"><i class="dot"></i><span>Online</span></span>
+      <span class="user-chip"><span id="userInit" class="avatar"></span><span id="userName"></span></span>
+      <button id="lockBtnTop" class="icon-btn" title="Lock">🔒</button>
+    </div>
+  </header>
+  <div class="amber-stripe"></div>
+
+  <main>
+    <!-- ---------- NEW SCREENING ---------- -->
+    <section id="view-new" class="view active">
+      <ol class="stepper" id="stepper">
+        <li data-step="1"><i>1</i><span>Capture</span></li>
+        <li data-step="2"><i>2</i><span>Read</span></li>
+        <li data-step="3"><i>3</i><span>Screen</span></li>
+        <li data-step="4"><i>4</i><span>MRSO sign-off</span></li>
+        <li data-step="5"><i>5</i><span>Archive</span></li>
+      </ol>
+
+      <!-- STEP 1 -->
+      <div class="step" data-step="1">
+        <div class="grid-2">
+          <div class="card">
+            <h3>Patient & exam</h3>
+            <p class="muted small">Use the accession / hospital number. Avoid full names on this device.</p>
+            <div class="form-grid">
+              <label class="span-2">Accession / Patient ID *<input id="pid" placeholder="e.g. BH-MR-24-0153"></label>
+              <label>Age<input id="age" type="number" min="0" max="120" placeholder="yrs"></label>
+              <label>Sex<select id="sex"><option value="">–</option><option>F</option><option>M</option></select></label>
+              <label class="span-2">Examination<input id="exam" list="examList" placeholder="e.g. MRI Brain"></label>
+              <datalist id="examList"><option>MRI Brain</option><option>MRI Lumbar spine</option><option>MRI Cervical spine</option><option>MRI Knee</option><option>MRI Pelvis</option><option>MRI Abdomen / MRCP</option><option>MRI Prostate</option><option>MRI Breast</option><option>MR Angiography</option></datalist>
+              <label class="toggle span-2"><input type="checkbox" id="contrast"><span class="sw"></span>Gadolinium contrast planned</label>
+            </div>
+            <div class="scanner-mini">
+              <img src="assets/signa-scanner.webp" alt="">
+              <div><b id="scannerLabel">SIGNA 1.5T</b><small>Flags reference this field strength</small></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Capture the completed form</h3>
+            <div id="camWrap" class="cam">
+              <video id="video" playsinline muted hidden></video>
+              <div class="cam-guide" id="camGuide" hidden><span></span></div>
+              <div class="cam-empty" id="camEmpty">
+                <div class="cam-ico">📄</div>
+                <p><b>Photograph each page</b><br><span class="muted small">Flat surface · good light · whole page in frame</span></p>
+              </div>
+              <div class="cam-flash" id="camFlash"></div>
+            </div>
+            <div class="row gap wrap">
+              <button id="camStart" class="btn btn-primary">📷 Open camera</button>
+              <button id="camShot" class="btn btn-amber" hidden>● Capture page</button>
+              <button id="camStop" class="btn" hidden>Close camera</button>
+              <label class="btn">⬆ Upload photo/scan<input id="fileIn" type="file" accept="image/*" multiple hidden></label>
+              <button id="sampleBtn" class="btn btn-ghost">✨ Try a sample form</button>
+            </div>
+            <label class="toggle small"><input type="checkbox" id="autoClean" checked><span class="sw"></span>Auto-clean (crop, straighten contrast, sharpen)</label>
+            <div id="pages" class="pages"></div>
+          </div>
+        </div>
+        <div class="actions">
+          <span class="muted small" id="s1hint">Add at least one page to continue.</span>
+          <button id="saveOffline" class="btn" disabled>Save & screen later</button>
+          <button id="toRead" class="btn btn-primary" disabled>Read form →</button>
+        </div>
+      </div>
+
+      <!-- STEP 2 -->
+      <div class="step" data-step="2" hidden>
+        <div class="grid-2">
+          <div class="card">
+            <div class="row between"><h3>Reading the form</h3><span id="engineTag" class="pill"></span></div>
+            <div class="scanview" id="scanview">
+              <img id="scanImg" alt="Form page">
+              <div class="beam"></div>
+            </div>
+            <div class="progress"><div id="ocrBar"></div></div>
+            <div class="row between small"><span id="ocrStatus" class="muted">Waiting…</span><span id="ocrPct" class="mono">0%</span></div>
+          </div>
+          <div class="card">
+            <div class="row between"><h3>Text found on the form</h3><span class="muted small" id="lineCount"></span></div>
+            <p class="muted small">Every line the reader found. <span class="hl-low">Highlighted</span> lines were hard to read – check them against the photo. You can correct the text before screening.</p>
+            <div id="lineList" class="lines"></div>
+            <details class="small"><summary>Edit as plain text</summary><textarea id="ocrText" rows="10"></textarea></details>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn" data-goto="1">← Back</button>
+          <button id="reRead" class="btn">↻ Read again</button>
+          <button id="toScreen" class="btn btn-primary" disabled>Screen for risks →</button>
+        </div>
+      </div>
+
+      <!-- STEP 3 -->
+      <div class="step" data-step="3" hidden>
+        <div id="verdict" class="verdict"></div>
+        <div class="tiles" id="tiles"></div>
+        <div class="card">
+          <div class="row between wrap"><h3>Flags for the MRSO</h3>
+            <div class="seg" id="flagFilter"><button class="on" data-f="all">All</button><button data-f="stop">Stop</button><button data-f="review">Review</button><button data-f="caution">Caution</button><button data-f="gap">Gaps</button></div>
+          </div>
+          <div id="flagList" class="flags"></div>
+        </div>
+        <div class="actions">
+          <button class="btn" data-goto="2">← Back to text</button>
+          <span class="muted small" id="verifyHint"></span>
+          <button id="toSign" class="btn btn-primary">Send to MRSO sign-off →</button>
+        </div>
+      </div>
+
+      <!-- STEP 4 -->
+      <div class="step" data-step="4" hidden>
+        <div class="grid-2">
+          <div class="card">
+            <h3>MRSO decision</h3>
+            <div class="decisions" id="decisions">
+              <label class="dec dec-ok"><input type="radio" name="dec" value="approved"><svg><use href="#mr-safe"/></svg><b>Approve</b><small>Safe to scan as screened</small></label>
+              <label class="dec dec-cond"><input type="radio" name="dec" value="conditional"><svg><use href="#mr-conditional"/></svg><b>Approve with conditions</b><small>MR Conditional – limits below</small></label>
+              <label class="dec dec-hold"><input type="radio" name="dec" value="hold"><span class="dec-ico">⏸</span><b>Hold</b><small>More information needed</small></label>
+              <label class="dec dec-stop"><input type="radio" name="dec" value="rejected"><svg><use href="#mr-unsafe"/></svg><b>Do not scan</b><small>Contraindicated</small></label>
+            </div>
+            <div id="condBox" class="form-grid" hidden>
+              <label>SAR mode<select id="sarMode"><option>Normal operating mode</option><option>First level controlled</option></select></label>
+              <label>Max B1+rms (µT)<input id="b1" placeholder="e.g. 2.0"></label>
+              <label>Spatial gradient (T/m)<input id="sfg" placeholder="e.g. ≤ 19"></label>
+              <label>Max scan time (min)<input id="scanTime" placeholder="e.g. 15"></label>
+            </div>
+            <label>Notes / conditions<textarea id="mrsoNotes" rows="3" placeholder="e.g. Hip prosthesis 2018 confirmed MR Conditional (IFU checked). Feet-first, monitor heating."></textarea></label>
+          </div>
+          <div class="card">
+            <h3>Sign-off</h3>
+            <div class="form-grid">
+              <label>MRSO name *<input id="mrsoName" placeholder="Name"></label>
+              <label>Date / time<input id="signTime" readonly></label>
+            </div>
+            <label class="small">Signature</label>
+            <canvas id="sigPad" class="sig" width="600" height="180"></canvas>
+            <div class="row between small"><span class="muted">Sign with finger or mouse</span><button id="sigClear" class="btn btn-sm">Clear</button></div>
+            <label class="check"><input type="checkbox" id="verbalCheck"> Verbal re-check done with the patient immediately before Zone IV</label>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn" data-goto="3">← Back</button>
+          <button id="signSave" class="btn btn-primary">✍ Sign & archive</button>
+        </div>
+      </div>
+
+      <!-- STEP 5 -->
+      <div class="step" data-step="5" hidden>
+        <div class="card done">
+          <div class="done-badge">✓</div>
+          <h2>Screening archived</h2>
+          <p class="muted" id="doneMsg"></p>
+          <div class="row gap wrap center">
+            <button id="printReport" class="btn btn-primary">🖨 Print / save PDF</button>
+            <button id="dlJson" class="btn">⬇ Download record (JSON)</button>
+            <button id="newScreen" class="btn btn-amber">+ New screening</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ---------- RECORDS ---------- -->
+    <section id="view-records" class="view">
+      <div class="row between wrap">
+        <h2>Screening records</h2>
+        <div class="row gap wrap">
+          <input id="recSearch" class="search" placeholder="Search ID, exam, staff…">
+          <select id="recFilter"><option value="">All statuses</option><option value="pending">Awaiting screening</option><option value="screened">Awaiting MRSO</option><option value="approved">Approved</option><option value="conditional">Conditional</option><option value="hold">On hold</option><option value="rejected">Do not scan</option></select>
+          <button id="exportCsv" class="btn">⬇ Audit log (CSV)</button>
+        </div>
+      </div>
+      <div class="stats" id="stats"></div>
+      <div id="recList" class="rec-list"></div>
+    </section>
+
+    <!-- ---------- SETTINGS ---------- -->
+    <section id="view-settings" class="view">
+      <h2>Settings</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Form reader</h3>
+          <label class="radio-card"><input type="radio" name="engine" value="ocr" checked><div><b>On-device OCR</b><small>Text never leaves this phone. Best for printed forms; weaker on handwriting.</small></div></label>
+          <label class="radio-card"><input type="radio" name="engine" value="ai"><div><b>AI vision reader (Claude)</b><small>Reads handwriting and ticks far better. Sends the page image to Anthropic – use only with a data-processing agreement in place, and keep names off the page.</small></div></label>
+          <div id="aiBox" class="form-grid" hidden>
+            <label class="span-2">Anthropic API key<input id="apiKey" type="password" placeholder="sk-ant-…"></label>
+            <label class="span-2">Model<input id="aiModel" value="claude-sonnet-5-5"></label>
+          </div>
+          <label>Low-confidence threshold: <b id="confVal">60</b>%<input id="confTh" type="range" min="30" max="90" value="60"></label>
+        </div>
+        <div class="card">
+          <h3>Unit</h3>
+          <label>Scanner label<input id="scannerIn" value="SIGNA 1.5T"></label>
+          <h3 class="mt">MR safety legend</h3>
+          <div class="legend">
+            <div><svg><use href="#mr-safe"/></svg><span><b>MR Safe</b> – no known hazard in any MR environment</span></div>
+            <div><svg><use href="#mr-conditional"/></svg><span><b>MR Conditional</b> – safe only under specified conditions</span></div>
+            <div><svg><use href="#mr-unsafe"/></svg><span><b>MR Unsafe</b> – hazard in all MR environments</span></div>
+          </div>
+          <h3 class="mt">Data</h3>
+          <button id="wipe" class="btn btn-danger">Erase all records on this device</button>
+          <p class="tiny muted">Keep records for as long as the hospital records policy requires before erasing.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="legend-inline">
+      <svg><use href="#mr-safe"/></svg><svg><use href="#mr-conditional"/></svg><svg><use href="#mr-unsafe"/></svg>
+      <span>Decision support only. It flags – it never clears. The MRSO / radiologist makes the final decision. Check implants on MRIsafety.com or the manufacturer’s IFU.</span>
+    </div>
+  </footer>
+</div>
+
+<div id="toast" class="toast"></div>
+<div id="modal" class="modal" hidden><div class="modal-card"><h3 id="mTitle"></h3><div id="mBody"></div><div class="row gap end" id="mActions"></div></div></div>
+<div id="printSheet" class="print-sheet"></div>
+
+<script src="vendor/tesseract.min.js" defer></script>
+<script src="engine.js"></script>
+<script src="store.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
