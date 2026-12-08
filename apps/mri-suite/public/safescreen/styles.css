@@ -21,7 +21,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--amber);b
 textarea{resize:vertical;font-family:ui-monospace,Menlo,monospace;font-size:.82rem}
 
 /* buttons */
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:.45rem;padding:.62rem 1rem;border-radius:10px;border:1.5px solid var(--ch-200);background:#fff;color:var(--ch-800);font:600 .9rem Inter,sans-serif;cursor:pointer;transition:transform .08s, background .15s, box-shadow .15s;white-space:nowrap}
+.btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:.45rem;padding:.62rem 1rem;border-radius:10px;border:1.5px solid var(--ch-200);background:#fff;color:var(--ch-800);font:600 .9rem Inter,sans-serif;cursor:pointer;transition:transform .08s, background .15s, box-shadow .15s;white-space:nowrap}
 .btn:hover{background:var(--ch-50)}.btn:active{transform:scale(.97)}
 .btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
 .btn-primary{background:var(--ch-800);border-color:var(--ch-800);color:#fff}.btn-primary:hover{background:var(--ch-900)}

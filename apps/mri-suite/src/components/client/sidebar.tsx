@@ -3,8 +3,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { clsx } from "clsx";
-import { MonitorDot, LayoutDashboard, CalendarDays, UserPlus, ClipboardList, DoorOpen, ShieldCheck, ListChecks, Cpu, BookOpen, Layers, ScanLine, UploadCloud, Droplets, Gauge, Wrench, Users, TriangleAlert, SprayCan, BarChart3, Activity, Timer, UserCheck, FileText, UserCog, KeyRound, Settings, ScrollText, MessageSquareHeart, QrCode, Circle, ChevronDown, Menu, ChevronsRight, ChevronsLeft, X } from "lucide-react";
-const Icons = { MonitorDot, LayoutDashboard, CalendarDays, UserPlus, ClipboardList, DoorOpen, ShieldCheck, ListChecks, Cpu, BookOpen, Layers, ScanLine, UploadCloud, Droplets, Gauge, Wrench, Users, TriangleAlert, SprayCan, BarChart3, Activity, Timer, UserCheck, FileText, UserCog, KeyRound, Settings, ScrollText, MessageSquareHeart, QrCode, Circle, ChevronDown, Menu, ChevronsRight, ChevronsLeft, X };
+import { MonitorDot, LayoutDashboard, CalendarDays, UserPlus, ClipboardList, DoorOpen, ShieldCheck, ListChecks, Cpu, BookOpen, Layers, ScanLine, UploadCloud, Droplets, Gauge, Wrench, Users, TriangleAlert, SprayCan, BarChart3, Activity, Timer, UserCheck, FileText, UserCog, KeyRound, Settings, ScrollText, MessageSquareHeart, QrCode, Camera, Circle, ChevronDown, Menu, ChevronsRight, ChevronsLeft, X } from "lucide-react";
+const Icons = { MonitorDot, LayoutDashboard, CalendarDays, UserPlus, ClipboardList, DoorOpen, ShieldCheck, ListChecks, Cpu, BookOpen, Layers, ScanLine, UploadCloud, Droplets, Gauge, Wrench, Users, TriangleAlert, SprayCan, BarChart3, Activity, Timer, UserCheck, FileText, UserCog, KeyRound, Settings, ScrollText, MessageSquareHeart, QrCode, Camera, Circle, ChevronDown, Menu, ChevronsRight, ChevronsLeft, X };
 import type { NavGroup } from "@/lib/nav";
 
 function Icon({ name, className }: { name: string; className?: string }) {
@@ -49,15 +49,16 @@ export function Sidebar({ groups, brand }: { groups: NavGroup[]; brand: React.Re
               <ul className="mt-0.5 space-y-0.5">
                 {g.items.map((i) => {
                   const active = isActive(i.href);
+                  const L = (i.external ? "a" : Link) as typeof Link; // SafeScreen is a separate (static) app: full page load
                   return (
                     <li key={i.href}>
-                      <Link href={i.href} title={collapsed ? i.label : undefined} aria-current={active ? "page" : undefined}
+                      <L href={i.href} title={collapsed ? i.label : undefined} aria-current={active ? "page" : undefined}
                         className={clsx("group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition",
                           active ? "bg-white text-brand-900 shadow-sm" : "text-brand-100 hover:bg-white/10 hover:text-white", collapsed && "justify-center px-0")}>
                         <Icon name={i.icon} className={clsx("h-[18px] w-[18px] shrink-0", active ? "text-accent-600" : "text-brand-300 group-hover:text-accent-300")} />
                         {!collapsed && <span className="truncate">{i.label}</span>}
                         {active && !collapsed && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-accent-500" />}
-                      </Link>
+                      </L>
                     </li>
                   );
                 })}

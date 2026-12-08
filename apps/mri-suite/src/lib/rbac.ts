@@ -20,6 +20,7 @@ export const PERMISSIONS = {
   "screening.record": { module: "MRI Safety", description: "Record MRI safety screening responses" },
   "safety.clear.routine": { module: "MRI Safety", description: "Clear routine screenings (all answers negative, no implants)" },
   "safety.clear": { module: "MRI Safety", description: "Final MRI safety clearance decision for any screening", sensitive: true },
+  "safescreen.capture": { module: "MRI Safety", description: "Capture and screen paper MRI safety forms with SafeScreen" },
   // Implants
   "implants.view": { module: "Implant Registry", description: "View implant and device records", sensitive: true },
   "implants.manage": { module: "Implant Registry", description: "Register and edit patient implant records" },
@@ -87,7 +88,7 @@ export const ROLES: Record<string, { name: string; description: string; permissi
     permissions: [
       "dashboard.command", "patients.view", "patients.manage", "appointments.view", "appointments.manage",
       "appointments.reminders", "arrival.record", "screening.view", "screening.record", "safety.clear.routine",
-      "implants.view", "implants.manage", "documents.view_sensitive", "prep.manage", "protocols.view", "protocols.edit",
+      "safescreen.capture", "implants.view", "implants.manage", "documents.view_sensitive", "prep.manage", "protocols.view", "protocols.edit",
       "scanning.perform", "pacs.view", "pacs.manage", "pacs.verify", "contrast.view", "contrast.administer",
       "qc.view", "qc.record", "maintenance.view", "maintenance.manage", "staff.view", "incidents.report",
       "cleaning.record", "cleaning.view", "feedback.share",
@@ -98,7 +99,7 @@ export const ROLES: Record<string, { name: string; description: string; permissi
     description: "Patient preparation, cannulation, contrast administration and patient care records.",
     permissions: [
       "dashboard.command", "patients.view", "appointments.view", "arrival.record", "screening.view",
-      "implants.view", "prep.manage", "protocols.view", "contrast.view", "contrast.administer", "contrast.inventory",
+      "safescreen.capture", "implants.view", "prep.manage", "protocols.view", "contrast.view", "contrast.administer", "contrast.inventory",
       "staff.view", "incidents.report", "cleaning.record", "cleaning.view", "feedback.share",
     ],
   },
@@ -125,7 +126,7 @@ export const ROLES: Record<string, { name: string; description: string; permissi
     description: "Implant verification, MR safety assessment and authorised safety decisions.",
     permissions: [
       "dashboard.command", "patients.view", "appointments.view", "screening.view", "screening.record",
-      "safety.clear.routine", "safety.clear", "implants.view", "implants.manage", "implants.verify", "implants.assess",
+      "safety.clear.routine", "safety.clear", "safescreen.capture", "implants.view", "implants.manage", "implants.verify", "implants.assess",
       "implants.configure", "devices.verify", "documents.view_sensitive", "protocols.view", "scanning.perform",
       "pacs.view", "qc.view", "maintenance.view", "staff.view", "incidents.report", "incidents.view",
       "cleaning.view", "feedback.share",

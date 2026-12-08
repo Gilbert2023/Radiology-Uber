@@ -1,6 +1,6 @@
 import type { Permission } from "./rbac";
 
-export interface NavItem { label: string; href: string; icon: string; any: Permission[]; noHome?: boolean }
+export interface NavItem { label: string; href: string; icon: string; any: Permission[]; noHome?: boolean; external?: boolean }
 export interface NavGroup { label: string; items: NavItem[] }
 
 export const NAV: NavGroup[] = [
@@ -13,6 +13,8 @@ export const NAV: NavGroup[] = [
     { label: "Appointment Audit Trail", href: "/appointments/audit", icon: "ScrollText", any: ["appointments.audit", "admin.audit"], noHome: true },
     { label: "Patient Arrival & Tracking", href: "/arrivals", icon: "DoorOpen", any: ["arrival.record"] },
     { label: "MRI Safety Screening", href: "/screening", icon: "ShieldCheck", any: ["screening.view"] },
+    { label: "SafeScreen – Capture Form", href: "/safescreen/", icon: "Camera", any: ["safescreen.capture"], external: true },
+    { label: "SafeScreen Records", href: "/safescreen-records", icon: "ClipboardList", any: ["screening.view"] },
     { label: "Patient Preparation", href: "/preparation", icon: "ListChecks", any: ["prep.manage", "prep.protocols.manage"] },
     { label: "MRI Implant & Device Registry", href: "/implants", icon: "Cpu", any: ["implants.view"] },
   ] },

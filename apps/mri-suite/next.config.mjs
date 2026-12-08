@@ -8,6 +8,7 @@ const securityHeaders = [
 ];
 
 const nextConfig = {
+  skipTrailingSlashRedirect: true, // SafeScreen is served at /safescreen/ (relative asset paths need the slash)
   reactStrictMode: true,
   poweredByHeader: false,
   serverExternalPackages: ["pdfkit", "exceljs", "pg", "bcryptjs"],
@@ -17,7 +18,16 @@ const nextConfig = {
   },
   experimental: { serverActions: { bodySizeLimit: "4.5mb" } }, // Vercel request body limit is 4.5 MB
   async headers() {
-    return [{ source: "/(.*)", headers: securityHeaders }];
+    // SafeScreen (public/safescreen) photographs paper screening forms, so only its pages may use the camera.
+    const cameraSelf = securityHeaders.map((h) => (h.key === "Permissions-Policy" ? { ...h, value: "camera=(self), microphone=(), geolocation=()" } : h));
+    return [
+      { source: "/((?!safescreen(?:/|$)).*)", headers: securityHeaders },
+      { source: "/safescreen", headers: cameraSelf },
+      { source: "/safescreen/:path*", headers: cameraSelf },
+    ];
+  },
+  async rewrites() {
+    return { beforeFiles: [{ source: "/safescreen/", destination: "/safescreen/index.html" }] };
   },
 };
 export default nextConfig;

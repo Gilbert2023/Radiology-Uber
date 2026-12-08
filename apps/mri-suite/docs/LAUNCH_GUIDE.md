@@ -68,9 +68,11 @@ npm run setup:production
 ```
 
 This command:
-1. Creates all tables (migrations 001–003) and locks down the public API.
+1. Creates all tables (all files in `db/migrations`, including `007_safescreen.sql`) and locks down the public API.
 2. Loads reference data only: roles, the GE SIGNA Creator 1.5T scanner, examination types, implant categories and a single `admin` account. It loads **no demo patients**.
 3. Creates the private storage bucket `mri-documents`.
+
+**Updating an existing site:** after pulling new code, run `npm run db:migrate` against Supabase before the new deployment goes live (for example, migration 007 adds the SafeScreen tables).
 
 Never run `npm run db:reset` or `npm run db:seed` against Supabase. They are for demonstration databases, and the reset refuses to run against Supabase.
 

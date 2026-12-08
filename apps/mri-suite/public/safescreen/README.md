@@ -9,10 +9,17 @@ A phone/tablet web app for MR safety screening: **camera → save → read → f
 4. **MRSO sign-off** – per-flag verification, decision (approve / conditional with SAR, B1+rms, spatial gradient limits / hold / do not scan), notes, signature.
 5. **Archive** – records stored encrypted on the device (AES-256-GCM, key from the unit PIN), printable flag sheet / PDF, JSON export and CSV audit log.
 
-## Run
-Any static web server (camera needs HTTPS or localhost):
+## Inside the MRI Suite (connected mode)
+Served by the MRI Suite at `/safescreen/` (menu: **SafeScreen – Capture Form**). Staff use their MRI Suite login; no unit PIN.
+- Every form uploads to the MRI Suite database (`safescreen_records`, migration `007_safescreen.sql`); photos go to the private storage bucket.
+- Offline: records wait in an encrypted outbox on the device and upload automatically when the connection returns.
+- Radiographers and nurses capture (`safescreen.capture`) and send forms to the MRSO. Only staff with `safety.clear` sign off. Signed records are final.
+- Supervisors and MRSOs see every record at **SafeScreen Records** (`/safescreen-records`), filtered by staff member, role, date and status, with photos, flags and audit trail.
+
+## Run on its own
+Any static web server (camera needs HTTPS or localhost). Outside the MRI Suite it runs standalone with a unit PIN and stores records only on the device:
 ```bash
-cd apps/safescreen && python3 -m http.server 8080
+cd apps/mri-suite/public/safescreen && python3 -m http.server 8080
 ```
 Open http://localhost:8080 and press **Try a sample form** for a demo.
 

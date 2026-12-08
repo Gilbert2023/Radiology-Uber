@@ -82,6 +82,7 @@
       <button class="tab" data-view="settings">Settings</button>
     </nav>
     <div class="top-right">
+      <span id="syncPill" class="pill" hidden></span>
       <span id="netPill" class="pill pill-green"><i class="dot"></i><span>Online</span></span>
       <span class="user-chip"><span id="userInit" class="avatar"></span><span id="userName"></span></span>
       <button id="lockBtnTop" class="icon-btn" title="Lock">🔒</button>
@@ -247,11 +248,12 @@
     <!-- ---------- RECORDS ---------- -->
     <section id="view-records" class="view">
       <div class="row between wrap">
-        <h2>Screening records</h2>
+        <div><h2>Screening records</h2><small id="recSource" class="muted">This device</small></div>
         <div class="row gap wrap">
           <input id="recSearch" class="search" placeholder="Search ID, exam, staff…">
           <select id="recFilter"><option value="">All statuses</option><option value="pending">Awaiting screening</option><option value="screened">Awaiting MRSO</option><option value="approved">Approved</option><option value="conditional">Conditional</option><option value="hold">On hold</option><option value="rejected">Do not scan</option></select>
           <button id="exportCsv" class="btn">⬇ Audit log (CSV)</button>
+          <a id="suiteLink" class="btn btn-primary" href="/safescreen-records" hidden>Open full dashboard</a>
         </div>
       </div>
       <div class="stats" id="stats"></div>

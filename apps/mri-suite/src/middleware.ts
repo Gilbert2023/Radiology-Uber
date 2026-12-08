@@ -4,6 +4,8 @@ const PUBLIC = ["/login", "/reset-password", "/api/health", "/brand", "/favicon"
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+  // SafeScreen's files use relative paths, so it must be opened as /safescreen/ (with the slash).
+  if (pathname === "/safescreen") return NextResponse.redirect(new URL("/safescreen/", req.url));
   if (PUBLIC.some((p) => pathname === p || pathname.startsWith(p + "/") || pathname.startsWith(p))) return NextResponse.next();
   if (!req.cookies.get("mri_session")) {
     if (pathname.startsWith("/api/")) return NextResponse.json({ error: "Unauthorised" }, { status: 401 });

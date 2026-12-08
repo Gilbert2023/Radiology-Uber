@@ -493,7 +493,10 @@ export async function seed({ referenceOnly = false, quiet = false, today = local
     let anchor = Math.floor(nowMs / 300000) * 300000;
     anchor = Math.min(anchor, zonedToUtc(addDays(today, 1)).getTime() - 215 * 60000);
     anchor = Math.max(anchor, zonedToUtc(today).getTime() + 210 * 60000);
-    const liveFrom = new Date(anchor - 215 * 60000), liveTo = new Date(anchor + 215 * 60000);
+    // Past live items are placed relative to "now" (keeping their spacing) so they never pile up on one slot
+    // in the early hours, when the anchor is pushed later than the current time.
+    const pastBase = Math.min(anchor, nowMs - 120000);
+    const liveFrom = new Date(pastBase - 215 * 60000), liveTo = new Date(anchor + 215 * 60000);
     for (const day of scheduledDays) {
       const hours = demoList(day);
       const [oh, om] = hours.open.split(":").map(Number);
@@ -530,7 +533,7 @@ export async function seed({ referenceOnly = false, quiet = false, today = local
 
     // Live scenario anchored to the current time so the Command Centre shows every workflow stage.
     const shortExams = exams.filter((e) => e.dur <= 30);
-    const rel = (m: number) => new Date(Math.min(anchor + m * 60000, m <= 0 ? nowMs - 120000 : Infinity));
+    const rel = (m: number) => new Date((m <= 0 ? pastBase : anchor) + m * 60000);
     const live: [number, string, Fx & { pt?: (typeof patients)[number] }][] = [
       [-205, "BOOKED", {}],
       [-170, "COMPLETED", { pstate: "SUCCESS", arrivedAt: rel(-195) }],

@@ -39,6 +39,66 @@
   }
   function audit(action) { rec.audit.push({ at: new Date().toISOString(), by: user.name, action }); }
 
+  /* ---------------- MRI Suite connection ---------------- */
+  // Served from MRI Suite at /safescreen/ → staff sign in with their MRI Suite account and every form is
+  // uploaded to the central database. Served anywhere else → stand-alone, device-only mode with a unit PIN.
+  const API = new URL("../api/safescreen/", location.href).href;
+  const IN_SUITE = /^\/safescreen\//.test(location.pathname);
+  let connected = false;
+  const canSign = () => !connected || !!user?.canSign;
+
+  async function api(path, opts = {}) {
+    const r = await fetch(API + path, { credentials: "same-origin", cache: "no-store", ...opts });
+    const ct = r.headers.get("content-type") || "";
+    const body = ct.includes("json") ? await r.json().catch(() => ({})) : {};
+    if (!r.ok) { const e = new Error(body.error || `Server error ${r.status}`); e.status = r.status; throw e; }
+    return body;
+  }
+
+  /** Save on this device first (works offline), then upload to MRI Suite when connected. */
+  async function persist(r) {
+    r.synced = false; r.syncError = null;
+    await S.save(r);
+    if (connected) return syncRecord(r);
+  }
+  const syncing = new Set();
+  async function syncRecord(r) {
+    if (!connected || syncing.has(r.id) || !navigator.onLine) return false;
+    syncing.add(r.id); setSync("busy");
+    try {
+      const { pages, ...body } = r;
+      await api("records", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, pageCount: pages.length }) });
+      for (let i = 0; i < pages.length; i++) {
+        const p = pages[i]; if (p.uploaded) continue;
+        const blob = await (await fetch(p.img)).blob();
+        const qs = new URLSearchParams({ q: JSON.stringify(p.q || {}), label: p.label || "" });
+        await api(`records/${encodeURIComponent(r.id)}/pages/${i + 1}?${qs}`, { method: "PUT", headers: { "content-type": "image/jpeg" }, body: blob });
+        p.uploaded = true;
+      }
+      r.synced = true; r.syncedAt = new Date().toISOString(); r.syncError = null;
+      await S.save(r); setSync("ok"); return true;
+    } catch (e) {
+      if (e.status === 401) { setSync("auth"); toast("Signed out of MRI Suite – sign in again to upload"); }
+      else if (e.status) { r.syncError = e.message; await S.save(r); setSync("err"); toast("Upload refused: " + e.message, 5000); }
+      else setSync("offline"); // network – retried automatically
+      return false;
+    } finally { syncing.delete(r.id); refreshBadge(); }
+  }
+  async function syncAll() {
+    if (!connected || !navigator.onLine) return;
+    const all = await S.all();
+    for (const r of all.filter(x => !x.synced && x.status !== "draft" && !x.syncError)) await syncRecord(r);
+    // Uploaded copies are kept on the phone for 3 days, then removed (MRI Suite keeps the record).
+    const cutoff = Date.now() - 3 * 864e5;
+    for (const r of all.filter(x => x.synced && new Date(x.syncedAt || x.updatedAt || 0).getTime() < cutoff)) await S.remove(r.id);
+  }
+  function setSync(state) {
+    const p = $("#syncPill"); if (!p) return;
+    const map = { ok: ["pill-green", "☁ Saved to MRI Suite"], busy: ["pill-amber", "⟳ Uploading…"], offline: ["pill-red", "Waiting for network"], auth: ["pill-red", "Sign in to upload"], err: ["pill-red", "Upload problem"] };
+    const [cls, txt] = map[state] || map.ok; p.className = "pill " + cls; p.textContent = txt; p.hidden = false;
+  }
+  setInterval(() => { if (user) syncAll(); }, 60000);
+
   /* ---------------- lock / login ---------------- */
   function initLock() {
     const first = !S.hasPin();
@@ -67,16 +127,25 @@
     $("#lock").hidden = true; $("#app").hidden = false;
     $("#userName").textContent = user.name + " · " + user.role;
     $("#userInit").textContent = user.name.split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase();
-    if (user.role === "MRSO" || user.role === "Radiologist") $("#mrsoName").value = user.name;
+    if (user.role === "MRSO" || user.role === "Radiologist" || (connected && user.canSign)) $("#mrsoName").value = user.name;
+    if (connected) {
+      $("#mrsoName").readOnly = true;
+      $("#lockBtnTop").textContent = "⌂"; $("#lockBtnTop").title = "Back to MRI Suite";
+      $("#suiteLink").hidden = false; $("#wipe").textContent = "Clear this device’s copies";
+      if (!user.canCapture) { $('.tab[data-view="new"]').hidden = true; showView("records"); }
+      syncAll();
+    }
     rec = newRecord(); renderPages(); goStep(1); refreshBadge();
-    toast(`Welcome, ${user.name.split(" ")[0]} 👋`);
+    const first = user.name.replace(/^(dr|mr|mrs|ms|prof|rev)\.?\s+/i, "").split(" ")[0];
+    toast(`Welcome, ${first} 👋`);
     resetIdle();
   }
   function lock() {
+    if (connected) { location.href = "/"; return; }
     stopCam(); S.lock(); user = null;
     $("#app").hidden = true; $("#lock").hidden = false; $("#lockBtn").textContent = "Unlock"; $("#lockErr").hidden = true;
   }
-  let idleT; function resetIdle() { clearTimeout(idleT); if (user) idleT = setTimeout(() => { lock(); toast("Locked after 10 minutes of inactivity"); }, 600000); }
+  let idleT; function resetIdle() { clearTimeout(idleT); if (user && !connected) idleT = setTimeout(() => { lock(); toast("Locked after 10 minutes of inactivity"); }, 600000); }
   ["click", "keydown", "touchstart"].forEach(ev => document.addEventListener(ev, resetIdle, { passive: true }));
 
   /* ---------------- navigation ---------------- */
@@ -101,7 +170,7 @@
     const on = navigator.onLine, p = $("#netPill");
     p.className = "pill " + (on ? "pill-green" : "pill-red"); p.querySelector("span").textContent = on ? "Online" : "Offline";
   }
-  addEventListener("online", () => { net(); toast("Back online – pending forms can be screened now"); refreshBadge(); });
+  addEventListener("online", () => { net(); toast(connected ? "Back online – uploading waiting forms" : "Back online – pending forms can be screened now"); refreshBadge(); syncAll(); });
   addEventListener("offline", () => { net(); toast("Offline – you can still capture and save forms"); });
   net();
 
@@ -290,8 +359,8 @@
   }
   $("#saveOffline").onclick = async () => {
     if (!collectPatient()) return toast("Enter the accession / patient ID first");
-    rec.status = "pending"; audit("Saved – awaiting screening"); await S.save(rec);
-    toast("Saved securely – screen it from Records when ready"); resetForm(); refreshBadge();
+    rec.status = "pending"; audit("Saved – awaiting screening"); await persist(rec);
+    toast(connected ? "Saved – it will be in MRI Suite for anyone to screen" : "Saved securely – screen it from Records when ready"); resetForm(); refreshBadge();
   };
 
   /* ---------------- step 2: read ---------------- */
@@ -391,7 +460,7 @@
     rec.result = E.screen(rec.lines, { contrast: rec.patient.contrast, lowConf: settings.confTh });
     rec.status = "screened"; rec.verified = rec.verified || {};
     audit(`Screened: ${rec.result.overall.toUpperCase()} (${rec.result.flags.length} flags)`);
-    S.save(rec); refreshBadge();
+    persist(rec); refreshBadge();
     renderScreen(); goStep(3);
   }
   const VERDICT = {
@@ -444,7 +513,16 @@
   }
 
   /* ---------------- step 4: sign-off ---------------- */
-  $("#toSign").onclick = () => { $("#signTime").value = new Date().toLocaleString(); goStep(4); sizeSig(); };
+  $("#toSign").onclick = async () => {
+    if (!canSign()) {
+      audit("Sent to MRSO for sign-off"); rec.status = "screened";
+      const ok = await persist(rec);
+      $("#doneMsg").textContent = `${rec.patient.id} – sent to the MRSO queue in MRI Suite${ok ? "" : " (uploads when the connection returns)"}. Only authorised MR safety personnel can sign it off.`;
+      $(".done h2").textContent = "Sent to MRSO"; goStep(5); return;
+    }
+    $(".done h2").textContent = "Screening archived";
+    $("#signTime").value = new Date().toLocaleString(); goStep(4); sizeSig();
+  };
   $$('input[name="dec"]').forEach(r => r.onchange = () => { $("#condBox").hidden = r.value !== "conditional" || !r.checked; });
   const sig = $("#sigPad"), sx = sig.getContext("2d"); let drawing = false, signed = false;
   function sizeSig() {
@@ -476,9 +554,10 @@
       conditions: dec === "conditional" ? { sar: $("#sarMode").value, b1: $("#b1").value, sfg: $("#sfg").value, time: $("#scanTime").value } : null,
       verbalCheck: $("#verbalCheck").checked, signature: sig.toDataURL("image/png") };
     rec.status = dec; audit(`MRSO sign-off: ${STATUS[dec]} by ${name}`);
-    await S.save(rec); refreshBadge();
-    $("#doneMsg").textContent = `${rec.patient.id} – ${STATUS[dec]} by ${name} · stored encrypted as ${rec.id}`;
+    $("#doneMsg").textContent = `${rec.patient.id} – ${STATUS[dec]} by ${name} · ${connected ? "uploading to MRI Suite…" : "stored encrypted as " + rec.id}`;
     goStep(5); confetti();
+    const ok = await persist(rec); refreshBadge();
+    if (connected) $("#doneMsg").textContent = `${rec.patient.id} – ${STATUS[dec]} by ${name} · ${ok ? "saved to MRI Suite ✓" : rec.syncError ? "NOT saved: " + rec.syncError : "saved on this phone – uploads when the connection returns"}`;
   };
 
   /* ---------------- step 5 / report ---------------- */
@@ -528,11 +607,31 @@
   /* ---------------- records ---------------- */
   async function refreshBadge() {
     if (!user) return;
-    const all = await S.all(); const n = all.filter(r => r.status === "pending" || r.status === "screened").length;
-    const b = $("#pendingBadge"); b.hidden = !n; b.textContent = n;
+    const all = await S.all();
+    const n = connected ? all.filter(r => !r.synced && r.status !== "draft").length : all.filter(r => r.status === "pending" || r.status === "screened").length;
+    const b = $("#pendingBadge"); b.hidden = !n; b.textContent = n; b.title = connected ? "Waiting to upload" : "Awaiting screening / MRSO";
+  }
+  /** Server row → the shape the app uses locally. */
+  function fromServer(x) {
+    return { id: x.id, server: true, synced: true, createdAt: x.captured_at, status: x.status,
+      patient: { id: x.accession_no, exam: x.exam, age: x.patient_age, sex: x.patient_sex, contrast: x.contrast },
+      capturedBy: `${x.captured_by_name} (${x.captured_by_role})`,
+      result: x.overall ? { overall: x.overall, counts: x.counts || {}, flags: [] } : null,
+      signoff: x.signed_by_name ? { mrso: x.signed_by_name, decision: x.decision, at: x.signed_at } : null,
+      pages: x.first_page_id ? [{ img: API + "pages/" + x.first_page_id }] : [] };
+  }
+  async function loadRecords() {
+    const local = (await S.all()).filter(r => r.status !== "draft");
+    if (!connected) return local;
+    let remote = [];
+    try { remote = (await api("records?limit=500")).records.map(fromServer); $("#recSource").textContent = "All staff · from MRI Suite"; }
+    catch (e) { $("#recSource").textContent = "Offline – showing this phone only"; }
+    const ids = new Set(remote.map(r => r.id));
+    const waiting = local.filter(r => !r.synced || !ids.has(r.id));
+    return [...waiting, ...remote].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   }
   async function renderRecords() {
-    const all = await S.all(), q = $("#recSearch").value.toLowerCase(), st = $("#recFilter").value;
+    const all = await loadRecords(), q = $("#recSearch").value.toLowerCase(), st = $("#recFilter").value;
     const c = k => all.filter(r => r.status === k).length;
     $("#stats").innerHTML = [["Total", all.length], ["Awaiting screening", c("pending")], ["Awaiting MRSO", c("screened")], ["Approved", c("approved") + c("conditional")], ["Do not scan / hold", c("rejected") + c("hold")]]
       .map(([l, n]) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`).join("");
@@ -544,7 +643,7 @@
       el.innerHTML = `<img src="${r.pages[0]?.img || "assets/logo.png"}" alt=""><div><b>${esc(r.patient.id)}</b><small>${esc(r.patient.exam || "MRI")} · ${fmt(r.createdAt)}</small></div>
         <div class="hide-m"><small>Flags</small><b>${res ? `${res.counts.stop}S · ${res.counts.review}R · ${res.counts.caution}C` : "–"}</b></div>
         <div class="hide-m"><small>${r.signoff ? "MRSO" : "Captured by"}</small><b>${esc(r.signoff?.mrso || r.capturedBy)}</b></div>
-        <span class="st st-${r.status}">${STATUS[r.status] || r.status}</span>`;
+        <span class="st st-${r.status}">${STATUS[r.status] || r.status}${connected && !r.synced ? `<br><small>${r.syncError ? "⚠ upload refused" : "⏳ not uploaded"}</small>` : ""}</span>`;
       el.onclick = () => openRecord(r);
       box.appendChild(el);
     });
@@ -552,10 +651,14 @@
   $("#recSearch").oninput = renderRecords; $("#recFilter").onchange = renderRecords;
 
   async function openRecord(r) {
-    const canResume = r.status === "pending" || r.status === "screened";
+    if (r.server) {
+      try { r = (await api("records/" + encodeURIComponent(r.id))).record; } catch (e) { return toast(e.message); }
+    }
+    const canResume = (r.status === "pending" || r.status === "screened" || (r.status === "hold" && canSign())) && (!connected || user.canCapture);
     const act = [{ label: "Close", value: "close" }, { label: "🖨 Print", value: "print" }];
     if (canResume) act.push({ label: r.status === "pending" ? "Screen now →" : "Open for sign-off →", primary: true, value: "resume" });
-    if (user.role === "MRSO" || user.role === "Radiologist") act.splice(1, 0, { label: "Delete", danger: true, value: "del" });
+    if (!connected && (user.role === "MRSO" || user.role === "Radiologist")) act.splice(1, 0, { label: "Delete", danger: true, value: "del" });
+    if (connected && r.syncError) act.splice(1, 0, { label: "Retry upload", value: "retry" });
     const res = r.result;
     const a = await modal(`${r.patient.id} · ${STATUS[r.status]}`,
       `<div class="pages">${r.pages.map(p => `<div class="page"><img src="${p.img}"></div>`).join("")}</div>
@@ -563,19 +666,20 @@
        ${res ? `<p class="small"><b>Result:</b> ${res.overall.toUpperCase()} – ${res.flags.map(f => esc(f.title)).slice(0, 6).join("; ")}${res.flags.length > 6 ? "…" : ""}</p>` : ""}
        ${r.signoff ? `<p class="small"><b>MRSO:</b> ${esc(r.signoff.mrso)} – ${STATUS[r.signoff.decision]} · ${esc(r.signoff.notes || "")}</p>` : ""}`, act);
     if (a === "print") printRec(r);
+    if (a === "retry") { r.syncError = null; await persist(r); renderRecords(); }
     if (a === "del") {
       const sure = await modal("Delete record?", "<p>This permanently removes the record from this device.</p>", [{ label: "Cancel", value: "no" }, { label: "Delete", danger: true, value: "yes" }]);
       if (sure === "yes") { await S.remove(r.id); toast("Record deleted"); renderRecords(); refreshBadge(); }
     }
     if (a === "resume") {
-      rec = r; showView("new");
+      rec = r; rec.audit = rec.audit || []; rec.verified = rec.verified || {}; showView("new");
       $("#pid").value = r.patient.id; $("#age").value = r.patient.age || ""; $("#sex").value = r.patient.sex || "";
       $("#exam").value = r.patient.exam || ""; $("#contrast").checked = !!r.patient.contrast; renderPages();
       if (r.status === "pending") { goStep(2); readForm(); } else { renderScreen(); goStep(3); }
     }
   }
   $("#exportCsv").onclick = async () => {
-    const all = await S.all(); const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const all = await loadRecords(); const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const rows = [["Record", "Created", "Accession", "Exam", "Captured by", "Result", "Stop", "Review", "Caution", "Gaps", "Decision", "MRSO", "Signed at", "Notes"]];
     all.forEach(r => rows.push([r.id, r.createdAt, r.patient.id, r.patient.exam, r.capturedBy, r.result?.overall, r.result?.counts.stop, r.result?.counts.review, r.result?.counts.caution, r.result?.counts.gap, r.signoff ? STATUS[r.signoff.decision] : STATUS[r.status], r.signoff?.mrso, r.signoff?.at, r.signoff?.notes]));
     download(`safescreen-audit-${new Date().toISOString().slice(0, 10)}.csv`, rows.map(r => r.map(q).join(",")).join("\n"), "text/csv");
@@ -594,15 +698,39 @@
     $("#confTh").oninput = () => { settings.confTh = +$("#confTh").value; $("#confVal").textContent = settings.confTh; saveSettings(); };
     $("#scannerIn").onchange = () => { settings.scanner = $("#scannerIn").value.trim() || "1.5T"; $("#scannerLabel").textContent = settings.scanner; saveSettings(); };
     $("#wipe").onclick = async () => {
-      const a = await modal("Erase all records?", "<p>All screening records on this device will be permanently deleted. Make sure they are archived to RIS/PACS first.</p>", [{ label: "Cancel", value: "no" }, { label: "Erase everything", danger: true, value: "yes" }]);
+      const local = await S.all(), waiting = local.filter(r => !r.synced && r.status !== "draft");
+      const msg = connected
+        ? `<p>Removes the copies kept on this phone. Records already uploaded stay in MRI Suite.</p>${waiting.length ? `<p class="err">${waiting.length} form(s) have NOT been uploaded yet and would be lost.</p>` : ""}`
+        : "<p>All screening records on this device will be permanently deleted. Make sure they are archived to RIS/PACS first.</p>";
+      const a = await modal(connected ? "Clear this device?" : "Erase all records?", msg, [{ label: "Cancel", value: "no" }, { label: connected ? "Clear copies" : "Erase everything", danger: true, value: "yes" }]);
       if (a !== "yes") return;
-      for (const r of await S.all()) await S.remove(r.id);
-      toast("All records erased"); refreshBadge();
+      for (const r of local) await S.remove(r.id);
+      toast(connected ? "Device copies cleared" : "All records erased"); refreshBadge();
     };
   }
   $("#lockBtnTop").onclick = lock;
   window.addEventListener("resize", () => step === 4 && sizeSig());
 
-  initLock(); initSettings();
+  async function boot() {
+    initSettings();
+    if (!IN_SUITE) return initLock(); // stand-alone deployment
+    $("#lock").hidden = true;
+    let profile = null;
+    try {
+      const r = await fetch(API + "me", { credentials: "same-origin", cache: "no-store" });
+      if (r.status === 401) { location.href = "/login"; return; }
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) return modal("No access", `<p>${esc(body.error || "SafeScreen is not available for your account.")}</p>`, [{ label: "Back to MRI Suite", primary: true }]).then(() => location.href = "/");
+      profile = body; sessionStorage.setItem("ss_me", JSON.stringify(profile));
+    } catch {
+      profile = JSON.parse(sessionStorage.getItem("ss_me") || "null"); // offline: reuse this tab's sign-in
+      if (!profile) return modal("Connect to sign in", "<p>Open SafeScreen once while connected to sign in with your MRI Suite account. After that, forms can be captured offline in this tab and upload automatically.</p>", [{ label: "Retry", primary: true }]).then(() => location.reload());
+    }
+    connected = true;
+    if (profile.key) await S.useKey(profile.key);
+    user = { name: profile.name, role: profile.role, id: profile.userId, canSign: profile.canSign, canCapture: profile.canCapture };
+    enterApp();
+  }
+  boot();
   if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});
 })();

@@ -57,6 +57,10 @@
       try { return (await open(JSON.parse(v))).ok === true; } catch { key = null; return false; }
     },
     lock() { key = null; },
+    /** Connected mode: use the per-user key issued by MRI Suite instead of a unit PIN. */
+    async useKey(b64key) {
+      key = await crypto.subtle.importKey("raw", unb64(b64key), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+    },
     async save(rec) {
       rec.updatedAt = new Date().toISOString();
       const box = await seal(rec);
