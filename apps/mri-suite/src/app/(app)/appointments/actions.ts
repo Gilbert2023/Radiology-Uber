@@ -81,7 +81,7 @@ export const startScanAction: A = async (_, fd) => runAction(async (actor) => {
 
 export const endScanAction: A = async (_, fd) => runAction(async (actor) => {
   const r = await wf.endScan(actor, id(fd), formToObject(fd) as any);
-  return r.warning ? `Scan ended – PACS tracking record created. Note: ${r.warning}` : "Scan ended – PACS upload tracking record created.";
+  return r.warning ? `Scan ended. Note: ${r.warning}` : "Scan ended – confirm when the images are sent to PACS.";
 }, paths);
 
 export const scanDetailsAction: A = async (_, fd) => runAction(async (actor) => { await wf.updateScanDetails(actor, id(fd), formToObject(fd)); return "Scan details updated."; }, paths);
@@ -95,4 +95,20 @@ export const pacsStatusAction: A = async (_, fd) => runAction(async (actor) => {
 export const pacsConfirmAction: A = async (_, fd) => runAction(async (actor) => {
   const r = await wf.confirmPacsUpload(actor, String(fd.get("uploadId")), (fd.get("note") as string) || null);
   return r.completed ? "Upload confirmed – examination COMPLETED." : "Upload confirmed (examination remains an exception – incomplete scan).";
+}, paths);
+
+// Simplified journey steps (paper questionnaire / checklists).
+export const confirmScreeningAction: A = async (_, fd) => runAction(async (actor) => {
+  await wf.confirmScreening(actor, id(fd), { decision: fd.get("decision"), questionnaireChecked: fd.get("questionnaireChecked"), notes: fd.get("notes") });
+  return fd.get("decision") === "CLEAR" ? "Patient cleared for MRI." : "Patient recorded as NOT CLEARED.";
+}, paths);
+
+export const confirmPrepAction: A = async (_, fd) => runAction(async (actor) => {
+  await wf.confirmPreparation(actor, id(fd), { ready: fd.get("ready"), notes: fd.get("notes") });
+  return fd.get("ready") === "YES" ? "Patient prepared – ready for scanning." : "Preparation saved as not yet ready.";
+}, paths);
+
+export const completeExamAction: A = async (_, fd) => runAction(async (actor) => {
+  await wf.completeExamination(actor, id(fd), (fd.get("note") as string) || null);
+  return "Examination completed – images sent to PACS.";
 }, paths);

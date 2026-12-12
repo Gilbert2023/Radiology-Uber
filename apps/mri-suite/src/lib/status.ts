@@ -33,7 +33,7 @@ export function displayStatus(a: StatusInput, t: StatusThresholds, now = new Dat
   }
 }
 
-/** Index (0-6) of the furthest journey stage reached. */
+/** Index (0-5) of the furthest journey stage reached (Appointment → Completion). */
 export function journeyIndex(status: string, screening?: string | null, prep?: string | null): number {
   switch (status) {
     case "BOOKED": return 0;
@@ -44,7 +44,7 @@ export function journeyIndex(status: string, screening?: string | null, prep?: s
     case "SCANNING": return 4;
     case "SCANNED": return 5;
     case "INCOMPLETE": return 5;
-    case "COMPLETED": return 6;
+    case "COMPLETED": return 5;
     default: return 0;
   }
 }

@@ -864,3 +864,87 @@ export async function saveImplantCheck(actor: Actor, apptId: string, input: z.in
     await audit(db, actor, "appointment.implant_check", "appointment", apptId, { declared: d.implantDeclared, ready: d.ready });
   });
 }
+
+// ---------------------------------------------------------------------------
+// Simplified journey steps. The detailed safety questionnaire, contrast form and procedure checklists
+// are completed on paper (see MRI Documents); the system records the confirmed outcome of each step.
+// ---------------------------------------------------------------------------
+const PRE_SCAN = ["ARRIVED", "SCREENING", "PREPARATION", "CLEARED"];
+
+/** Stage 3 – paper safety questionnaire checked → Cleared / Not cleared. Implant safeguards still apply. */
+export async function confirmScreening(actor: Actor, apptId: string, input: { decision: unknown; questionnaireChecked: unknown; notes: unknown }) {
+  const d = parse(z.object({ decision: z.enum(["CLEAR", "NOT_CLEARED"]), questionnaireChecked: bool, notes: optStr }), input);
+  return txAs(actor, async (db) => {
+    const a = await lockAppt(db, apptId);
+    if (!PRE_SCAN.includes(a.status)) throw new DomainError("Safety screening can only be recorded after arrival and before scanning starts.");
+    // Every implant recorded for the patient needs an assessment for THIS examination.
+    await q(`INSERT INTO implant_assessments (implant_id, appointment_id, scanner_id)
+             SELECT id, $1, $2 FROM patient_implants WHERE patient_id = $3 AND is_present ON CONFLICT DO NOTHING`, [apptId, a.scanner_id, a.patient_id], db);
+    if (d.decision === "CLEAR") {
+      assertAny(actor, "safety.clear.routine", "safety.clear");
+      if (!d.questionnaireChecked) throw new DomainError("Confirm that the paper MRI safety questionnaire has been completed, signed and checked.");
+      if (a.implant_declared !== "NO" && !a.implant_ready)
+        throw new DomainError("An implant was declared: complete the implant checklist and confirm \"ready to proceed\" before clearing.", "SAFETY_BLOCK");
+      const ev = await evaluateClearance(db, apptId);
+      if (ev.unresolvedImplants.length) throw new DomainError(`Cannot clear: ${ev.unresolvedImplants.join("; ")}`, "SAFETY_BLOCK");
+    } else {
+      assertAny(actor, "screening.record", "safety.clear");
+      if (!d.notes || d.notes.length < 5) throw new DomainError("Write the reason the patient is not cleared.");
+    }
+    const note = d.notes ?? (d.decision === "CLEAR" ? "Paper safety questionnaire completed and checked." : null);
+    await q(`INSERT INTO safety_screenings (appointment_id, patient_id, answers, notes, screened_by, screened_at, status, decision_by, decision_at, decision_notes)
+             VALUES ($1,$2,'{}'::jsonb,'Paper safety questionnaire',$3,now(),$4,$3,now(),$5)
+             ON CONFLICT (appointment_id) DO UPDATE SET status=EXCLUDED.status, decision_by=EXCLUDED.decision_by, decision_at=now(), decision_notes=EXCLUDED.decision_notes,
+               screened_by=EXCLUDED.screened_by, screened_at=now(), updated_at=now()`,
+      [apptId, a.patient_id, actor.userId, d.decision, note], db);
+    await q(`UPDATE appointments SET screening_status=$2, updated_at=now() WHERE id=$1`, [apptId, d.decision], db);
+    await event(db, apptId, a.status, a.status, d.decision === "CLEAR" ? "SAFETY_CLEARED" : "SAFETY_NOT_CLEARED", actor, note);
+    await recomputeStatus(db, apptId, actor);
+    await audit(db, actor, `screening.decision.${d.decision.toLowerCase()}`, "appointment", apptId, { notes: note, paper: true });
+  });
+}
+
+/** Stage 4 – patient prepared (changed, metal-free, exam preparation done): Yes / Not yet. */
+export async function confirmPreparation(actor: Actor, apptId: string, input: { ready: unknown; notes: unknown }) {
+  assertCan(actor, "prep.manage");
+  const d = parse(z.object({ ready: z.enum(["YES", "NO"]), notes: optStr }), input);
+  if (d.ready === "NO" && !d.notes) throw new DomainError("Write what is still outstanding.");
+  return txAs(actor, async (db) => {
+    const a = await lockAppt(db, apptId);
+    if (!PRE_SCAN.includes(a.status)) throw new DomainError("Preparation can only be recorded after arrival and before scanning.");
+    const done = d.ready === "YES";
+    const exam = await one(`SELECT prep_protocol_id FROM exam_types WHERE id=$1`, [a.exam_type_id], db);
+    await q(`INSERT INTO patient_preparations (appointment_id, prep_protocol_id, metal_removed, gown_changed, special_considerations, status, completed_by, completed_at, updated_by)
+             VALUES ($1,$2,$3,$3,$4,$5,$6, CASE WHEN $3 THEN now() END, $7)
+             ON CONFLICT (appointment_id) DO UPDATE SET metal_removed=EXCLUDED.metal_removed, gown_changed=EXCLUDED.gown_changed, special_considerations=EXCLUDED.special_considerations,
+               status=EXCLUDED.status, completed_by=EXCLUDED.completed_by, completed_at=EXCLUDED.completed_at, updated_by=EXCLUDED.updated_by, updated_at=now()`,
+      [apptId, exam?.prep_protocol_id ?? null, done, d.notes, done ? "COMPLETE" : "IN_PROGRESS", done ? actor.userId : null, actor.userId], db);
+    const newPrep = done ? "COMPLETE" : "IN_PROGRESS";
+    if (newPrep !== a.prep_status) {
+      await q(`UPDATE appointments SET prep_status=$2, updated_at=now() WHERE id=$1`, [apptId, newPrep], db);
+      await event(db, apptId, a.status, a.status, done ? "PREPARATION_COMPLETE" : "PREPARATION_STARTED", actor, d.notes);
+    }
+    await recomputeStatus(db, apptId, actor);
+    await audit(db, actor, "preparation.save", "appointment", apptId, { complete: done, notes: d.notes });
+  });
+}
+
+/** Completion – images sent to PACS (confirmed by staff) → examination COMPLETED. */
+export async function completeExamination(actor: Actor, apptId: string, note?: string | null) {
+  assertAny(actor, "pacs.verify", "scanning.perform");
+  return txAs(actor, async (db) => {
+    const a = await lockAppt(db, apptId);
+    if (a.status !== "SCANNED") throw new DomainError(a.status === "COMPLETED" ? "This examination is already completed." : "End the scan first.");
+    let u = await one(`SELECT * FROM pacs_uploads WHERE appointment_id=$1 ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, [apptId], db);
+    if (!u) {
+      const scan = await one(`SELECT id FROM scan_records WHERE appointment_id=$1`, [apptId], db);
+      u = await one(`INSERT INTO pacs_uploads (appointment_id, scan_record_id) VALUES ($1,$2) RETURNING *`, [apptId, scan!.id], db);
+    }
+    await q(`UPDATE pacs_uploads SET status='SUCCESSFULLY_UPLOADED', verification_status='VERIFIED', initiated_at=COALESCE(initiated_at, now()), completed_at=COALESCE(completed_at, now()),
+               attempts=GREATEST(attempts,1), confirmed_by=$2, confirmed_at=now(), failure_reason=NULL, updated_at=now() WHERE id=$1`, [u!.id, actor.userId], db);
+    await q(`INSERT INTO pacs_upload_events (upload_id, from_status, to_status, note, user_id) VALUES ($1,$2,'SUCCESSFULLY_UPLOADED',$3,$4)`,
+      [u!.id, u!.status, `Images sent to PACS – confirmed by staff${note ? `: ${note}` : ""}`, actor.userId], db);
+    await setStatus(db, a, "COMPLETED", "EXAMINATION_COMPLETED", actor, note || "Images sent to PACS", ", completed_at = now()");
+    await audit(db, actor, "examination.complete", "appointment", apptId, { note });
+  });
+}

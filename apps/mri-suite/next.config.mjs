@@ -10,10 +10,11 @@ const securityHeaders = [
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  serverExternalPackages: ["pdfkit", "exceljs", "pg", "bcryptjs"],
+  serverExternalPackages: ["pdfkit", "exceljs", "pg", "bcryptjs", "docx"],
   // Files read from disk at runtime must be bundled into the serverless functions on Vercel.
   outputFileTracingIncludes: {
     "/api/export/[report]": ["./node_modules/pdfkit/js/data/**/*", "./public/brand/**/*"],
+    "/api/forms/[id]/[format]": ["./node_modules/pdfkit/js/data/**/*", "./public/brand/logo.png"],
   },
   experimental: { serverActions: { bodySizeLimit: "4.5mb" } }, // Vercel request body limit is 4.5 MB
   async headers() {

@@ -74,21 +74,33 @@ for (const [u, path] of Object.entries(landing)) {
   for (const href of [...new Set(links)]) {
     await page.goto(`${BASE}${href.split("#")[0]}`);
     const hasImplant = await page.$("text=Implants / devices");
-    const form = await page.$("button:has-text('Save screening'), button:has-text('Update screening')");
-    if (hasImplant || !form) continue;
-    for (const r of await page.$$("input[type=radio][value=NO]")) await r.check({ force: true });
-    const preg = await page.$("select[name=pregnancyStatus]");
-    if (preg) await preg.selectOption("NOT_PREGNANT").catch(() => {});
-    await form.click();
-    await page.waitForSelector("text=Screening saved", { timeout: 15000 });
-    await page.click("button:has-text('Clear for MRI')");
-    await page.waitForSelector("text=Patient cleared for MRI", { timeout: 15000 });
+    const summary = await page.$("summary:has-text('Record safety screening')");
+    if (hasImplant || !summary) continue;
+    await page.check("input[name=questionnaireChecked]");
+    await page.click("button:has-text('Yes – cleared for MRI')");
+    await page.waitForSelector("text=Cleared by", { timeout: 15000 });
     await page.reload();
-    check((await page.textContent("body")).includes("Cleared by"), "radiographer completes routine screening and clearance through the UI");
+    check((await page.textContent("body")).includes("Cleared by"), "radiographer records simple Yes/No safety clearance through the UI");
     done = true;
     break;
   }
   if (!done) check(false, "found a patient awaiting routine screening");
+  await ctx.close();
+}
+
+// 3a. MRI documents – preview, PDF and Word export
+{
+  const { ctx, page } = await login("nurse1");
+  await page.goto(`${BASE}/documents`);
+  check((await page.textContent("body")).includes("MRI Safety Questionnaire & Consent"), "MRI documents library lists the seeded forms");
+  await page.click("text=MRI Safety Questionnaire & Consent");
+  await page.waitForSelector(".form-sheet");
+  const pdfHref = await page.getAttribute("a:has-text('Download PDF')", "href");
+  const pdf = await page.request.get(`${BASE}${pdfHref}`);
+  check(pdf.status() === 200 && (await pdf.body()).subarray(0, 5).toString() === "%PDF-", "document downloads as PDF");
+  const docx = await page.request.get(`${BASE}${pdfHref.replace("/pdf", "/docx")}`);
+  check(docx.status() === 200 && (await docx.body()).subarray(0, 2).toString() === "PK", "document downloads as Word");
+  check(!(await page.$("a:has-text('Edit')")), "nurse cannot edit documents");
   await ctx.close();
 }
 

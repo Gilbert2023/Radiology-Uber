@@ -13,7 +13,6 @@ export const JOURNEY_STAGES = [
   { key: "SCREENING", label: "Safety screening", short: "Screening" },
   { key: "PREPARATION", label: "Preparation", short: "Prep" },
   { key: "SCANNING", label: "Scanning", short: "Scan" },
-  { key: "PACS", label: "PACS upload", short: "PACS" },
   { key: "COMPLETION", label: "Completion", short: "Done" },
 ] as const;
 
