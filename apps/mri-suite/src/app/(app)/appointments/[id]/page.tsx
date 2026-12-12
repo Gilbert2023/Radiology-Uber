@@ -21,12 +21,14 @@ import { displayStatus, journeyIndex } from "@/lib/status";
 import { fmtDateTime, fmtTime, fmtDate, fmtMinutes, minutesBetween, ageFromDob, toLocalInput, localDate, localTime } from "@/lib/time";
 import {
   arrivalAction, cancelAction, noShowAction, implantCheckAction, markContrastAction, screeningAction, screeningDecisionAction, assessImplantAction, prepAction, startScanAction,
-  endScanAction, scanDetailsAction, pacsStatusAction, pacsConfirmAction, rescheduleAction,
+  endScanAction, scanDetailsAction, pacsStatusAction, pacsConfirmAction, rescheduleAction, reminderAction,
 } from "../actions";
+import { reminderDueFor } from "@/server/reminders";
+import { telHref, whatsappHref } from "@/lib/phone";
 import { administerContrastAction } from "../../contrast/actions";
 import { getAppointmentAudit, loadLookups } from "@/server/appointmentAudit";
 import { AppointmentAuditTrail } from "@/components/AppointmentAuditTrail";
-import { ScrollText, FileText } from "lucide-react";
+import { ScrollText, FileText, PhoneCall } from "lucide-react";
 
 export const metadata = { title: "Patient journey" };
 
@@ -119,6 +121,28 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
         })}
       </ol>
 
+      {has("appointments.reminders") && reminderDueFor(a) && (
+        <div role="status" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-3 text-sm text-amber-900">
+          <div className="flex items-start gap-2.5">
+            <PhoneCall className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden />
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold">Reminder call due – this patient is booked for tomorrow at {fmtTime(a.scheduled_start)}</div>
+              <p className="mt-0.5">Call the patient to confirm attendance and go through the preparation, then log the outcome.</p>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {a.phone ? <>
+                  <a href={telHref(a.phone)} className="btn-secondary btn-sm">Call {a.phone}</a>
+                  <a href={whatsappHref(a.phone)} target="_blank" rel="noopener noreferrer" className="btn-secondary btn-sm">WhatsApp</a>
+                </> : <span className="text-red-700">No phone number recorded.</span>}
+                <ActionForm action={reminderAction} className="flex min-w-[260px] flex-1 gap-1">
+                  <input type="hidden" name="id" value={a.id} />
+                  <input name="note" className="input py-1 text-xs" placeholder="Outcome e.g. confirmed, no answer" aria-label="Reminder call outcome" />
+                  <SubmitButton className="btn-primary btn-sm whitespace-nowrap" pendingText="…">Log call</SubmitButton>
+                </ActionForm>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
       {terminal && <Notice tone="warning" className="mb-4" title={a.status === "CANCELLED" ? "Appointment cancelled" : "No-show"}>{a.status === "CANCELLED" ? `${fmtDateTime(a.cancelled_at)} – ${a.cancel_reason}` : `Recorded ${fmtDateTime(a.no_show_at)}`}</Notice>}
       {a.status === "INCOMPLETE" && <Notice tone="danger" className="mb-4" title="Incomplete examination – operational exception">{scan?.incomplete_reason}. The examination will remain an exception and is not marked completed.</Notice>}
 
