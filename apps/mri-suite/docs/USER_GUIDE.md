@@ -19,15 +19,15 @@ PACS (sky), Completed (dark green), Incomplete (rose), Cancelled (grey), No-show
 
 ## MRI Radiographer
 - **Worklist / Command Centre** – each row shows the next step. Open the patient to work through the stages.
-- **Safety screening** – answer every question (details required for Yes/Unsure), record pregnancy status where requested, save. If all answers are negative and no implant is on record you may *Clear for MRI*; otherwise refer to MR safety personnel. *Not cleared* blocks scanning.
+- **Safety screening (Stage 3)** – the patient fills in and signs the paper *MRI Safety Questionnaire & Consent* on arrival (print it from **MRI Documents & Forms**). Check it, tick *Safety questionnaire completed, signed and checked*, then press **Yes – cleared for MRI** or **No – not cleared** (a reason is required). Clearing is blocked while a declared implant is not yet confirmed ready. *Not cleared* blocks scanning.
 - **Implant checklist** – on the appointment page: implant type, MR status, verified, compatible with the 1.5T scanner. Only MR safety personnel / Supervisor can tick *Ready to proceed*; until then scanning is locked.
 - **Implants** – if declared, use *Register implant/device* from the screening section. Record only documented information; leave the class *Unknown* if not documented.
-- **Scanning** – *Start scan* (only possible when cleared and prepared, and the scanner is available). *End scan* records completion, repeats, additional sequences and modifications; an incomplete exam needs a reason.
-- **PACS** – update the upload status as you send images (failures need a reason and corrective action). After checking images are visible in PACS, *Confirm images in PACS* – this completes the examination. Failed/pending uploads stay on the PACS exceptions list until resolved.
+- **Scanning (Stage 5)** – *Start scan* (choose the radiographer; only possible when cleared and prepared, and the scanner is available). *End scan* asks **Examination complete? Yes / No** – No needs a reason.
+- **Completion (Stage 6)** – after sending the images, answer **Have the images been sent to PACS? → Yes** to complete the examination. The separate PACS page is still available for recording failed uploads.
 - Also: QC recording, cleaning checklists, maintenance/breakdown logging, incident reporting.
 
 ## MRI Nurse
-- **Patient Preparation** – tick each preparation item; for contrast examinations record eGFR and date and the cannula (gauge, site, by whom). *Mark preparation complete* lists anything outstanding.
+- **Patient Preparation (Stage 4)** – once the patient has changed and removed all metal, press **Yes – ready for scan** (or *Not yet* with a note). Special examinations use the paper procedure checklist from **MRI Documents & Forms**. For contrast examinations the renal test result is shown on the card.
 - **Contrast administration** (on the patient page) – choose an in-date batch, dose, route, time and administering staff. Reactions or extravasation automatically raise an incident. Stock is deducted automatically.
 - **Contrast Media** – receive stock (batch, expiry, quantity), adjust/dispose with a reason; low-stock and expiry alerts appear automatically.
 
@@ -71,3 +71,11 @@ Contrast is documented in *Contrast administration* on the appointment page, dur
 - While booking, the preparation for the selected examinations is shown and the *Preparation note* is filled automatically.
 - On the appointment page, **Patient instructions** opens a printable sheet (arrival time, exam-specific, contrast and general instructions) and an SMS / WhatsApp message to send from your phone.
 - **Patient Preparation → Patient instructions**: the Supervisor edits and approves the wording. The starting text follows common MRI practice and is marked *Draft* until approved; any edit returns it to draft.
+
+## MRI Documents & Forms
+*Departmental Operations → MRI Documents & Forms.* All staff with clinical access can view and print; the MRI Supervisor and MR safety personnel can add and change documents.
+- **Library** – the safety questionnaire & consent, the contrast & drug administration record, and procedure checklists (MR enterography, defecography, cardiac). Each card has **Preview**, **PDF** and **Word**.
+- **Print** – open *Preview* and press *Print*, or download the PDF. Download *Word* to edit a copy locally.
+- **Add a document** – *New document* → either **Create a printable form** (type it in; the preview updates as you type) or **Upload PDF / Word** (an existing .pdf or .docx file, up to the upload limit).
+- **Writing a form** – each line starts with a symbol: `#` heading, `_` fill-in boxes (separate with `|`), `?` Yes/No question (indent two spaces for a sub-question), `[]` tick boxes, `-` bullet, `>` highlighted note, `=` signature lines, `||` table (end with `*6` for 6 rows), `---` space. The help box under the editor shows examples.
+- **Changes** – *Edit* a form and raise the version number when the content changes. *Archive* hides a document from staff; supervisors can show archived documents and restore them.

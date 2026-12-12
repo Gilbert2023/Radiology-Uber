@@ -102,3 +102,11 @@ dialog::backdrop { background: rgba(8, 18, 42, 0.45); backdrop-filter: blur(2px)
   .login-scan { display: none; }
   .login-button, .login-button::after { transition: none; }
 }
+
+/* ---------- MRI documents: print only the A4 sheet ---------- */
+@media print {
+  @page { size: A4; margin: 10mm; }
+  body:has(.form-sheet) * { visibility: hidden; }
+  body:has(.form-sheet) .form-sheet, body:has(.form-sheet) .form-sheet * { visibility: visible; }
+  body:has(.form-sheet) .form-sheet { position: absolute; left: 0; top: 0; max-width: none; padding: 0; box-shadow: none; --tw-ring-shadow: 0 0 #0000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

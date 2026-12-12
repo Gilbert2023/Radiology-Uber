@@ -14,7 +14,7 @@ const supabase = () => {
 };
 export const storageBackend = () => (supabase() ? "supabase" : "local");
 const safeName = (name: string) => {
-  if (!/^[0-9a-f-]{36}\.(pdf|png|jpg)$/.test(name)) throw new Error("Invalid stored file name");
+  if (!/^[0-9a-f-]{36}\.(pdf|png|jpg|docx)$/.test(name)) throw new Error("Invalid stored file name");
   return name;
 };
 const headers = (key: string, extra: Record<string, string> = {}) => ({ Authorization: `Bearer ${key}`, apikey: key, ...extra });

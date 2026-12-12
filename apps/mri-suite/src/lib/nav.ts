@@ -23,6 +23,7 @@ export const NAV: NavGroup[] = [
     { label: "Staff & Duty Management", href: "/staff", icon: "Users", any: ["staff.view"] },
     { label: "Incident & Safety Reporting", href: "/incidents", icon: "TriangleAlert", any: ["incidents.report", "incidents.view"] },
     { label: "Cleaning & Infection Control", href: "/cleaning", icon: "SprayCan", any: ["cleaning.view", "cleaning.record"] },
+    { label: "MRI Documents & Forms", href: "/documents", icon: "FolderOpen", any: ["forms.view"], noHome: true },
   ] },
   { label: "Management & Reporting", items: [
     { label: "MRI Performance Analytics", href: "/analytics/performance", icon: "BarChart3", any: ["analytics.view"] },
