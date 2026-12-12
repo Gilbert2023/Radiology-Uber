@@ -8,6 +8,7 @@ import { getHospital } from "@/server/settings";
 import { audit } from "@/server/audit";
 import { composeInstructions, lines, smsText } from "@/lib/instructions";
 import { fmtLongDate, fmtTime, localDate, ageFromDob } from "@/lib/time";
+import { intlPhone } from "@/lib/phone";
 import { PageHeader, Card, Notice } from "@/components/ui";
 import { PrintButton } from "@/components/client/misc";
 import { CopyButton } from "@/components/client/CopyButton";
@@ -15,9 +16,6 @@ import { HospitalLogo } from "@/components/brand";
 
 export const metadata = { title: "Patient preparation instructions" };
 export const dynamic = "force-dynamic";
-
-/** Ghana numbers: 0XXXXXXXXX → 233XXXXXXXXX for WhatsApp links. */
-const intl = (p: string) => { const d = p.replace(/\D/g, ""); return d.startsWith("0") ? "233" + d.slice(1) : d; };
 
 export default async function Instructions({ params }: { params: Promise<{ id: string }> }) {
   const actor = await requireActor("appointments.view");
@@ -48,7 +46,7 @@ export default async function Instructions({ params }: { params: Promise<{ id: s
           <div className="mt-3 flex flex-wrap gap-2">
             <CopyButton text={sms} label="Copy message" />
             {a.phone && <a className="btn-secondary" href={`sms:${a.phone.replace(/\s/g, "")}?body=${encodeURIComponent(sms)}`}><MessageSquare className="h-4 w-4" />Send SMS</a>}
-            {a.phone && <a className="btn-secondary" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${intl(a.phone)}?text=${encodeURIComponent(sms)}`}><MessageCircle className="h-4 w-4" />Send on WhatsApp</a>}
+            {a.phone && <a className="btn-secondary" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${intlPhone(a.phone)}?text=${encodeURIComponent(sms)}`}><MessageCircle className="h-4 w-4" />Send on WhatsApp</a>}
             {!a.phone && <span className="text-sm text-amber-700">No phone number on record.</span>}
           </div>
         </Card>

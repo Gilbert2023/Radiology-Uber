@@ -14,7 +14,7 @@ PACS (sky), Completed (dark green), Incomplete (rose), Cancelled (grey), No-show
    - **Several parts in one visit** – tick every requested examination (e.g. Brain + Cervical spine); the first ticked is the main one. Body regions and duration fill in automatically and can be changed.
    - **Contrast** – tick *Contrast required* only when contrast is planned; the renal function test fields then appear. Without it, no contrast fields are shown.
 2. **Appointment Scheduling** – *New MRI appointment*, or click an empty slot in the Day view. Choosing the examination fills duration, region and contrast defaults. Conflicts and out-of-hours routine bookings are rejected with an explanation. Use *Edit* or *Quick reschedule* on the appointment page; cancellations need a reason.
-3. **Reminder calls** – the calendar's right panel lists tomorrow's patients; log the outcome of each call (SMS is not connected).
+3. **Reminder calls (the day before)** – while any patient booked for tomorrow has not been called, staff who make reminder calls (reception, radiographers) see an amber **Reminder calls due** banner on every page and an entry in the notification bell. *Open reminder list* goes to the list on the Appointments page, with **Call**, **WhatsApp** and **Instructions** buttons for each patient. Tomorrow's appointment pages also show a *Reminder call due* box. Type the outcome (e.g. "confirmed", "no answer – try again") and click **Log call**; the patient leaves the list and the reminder is saved on the appointment. Automatic SMS is not connected.
 4. **Patient Arrival** – confirm two identifiers, tick *ID verified*, *Record arrival*. The patient then appears on the worklist and waiting time starts. Mark no-shows after the slot time.
 
 ## MRI Radiographer

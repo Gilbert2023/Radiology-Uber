@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { clsx } from "clsx";
-import { ScrollText, CalendarDays, ChevronLeft, ChevronRight, Plus, Syringe, Zap, AlertOctagon, PhoneCall, Cpu } from "lucide-react";
+import { ScrollText, CalendarDays, ChevronLeft, ChevronRight, Plus, Syringe, Zap, AlertOctagon, PhoneCall, Cpu, Phone, MessageCircle } from "lucide-react";
 import { requireActor } from "@/server/auth";
 import { q } from "@/lib/db";
 import { APPT_SELECT, listScanners, listStaff } from "@/server/queries";
@@ -13,6 +13,8 @@ import { DISPLAY_STATUS, BODY_REGIONS, type DisplayStatus } from "@/lib/constant
 import { displayStatus } from "@/lib/status";
 import { localDate, addDays, startOfWeek, startOfMonth, endOfMonthExclusive, weekday, dayBounds, fmtTime, fmtLongDate, isDateStr, zonedToUtc, localTime, fmtDate } from "@/lib/time";
 import { reminderAction } from "./actions";
+import { remindersDue } from "@/server/reminders";
+import { telHref, whatsappHref } from "@/lib/phone";
 
 export const metadata = { title: "MRI Appointment Scheduling" };
 const PX_PER_MIN = 1.5;
@@ -57,7 +59,7 @@ export default async function AppointmentsPage({ searchParams }: { searchParams:
   for (const a of dayAppts) { const k = a.ds as DisplayStatus; statusCounts[k] = (statusCounts[k] ?? 0) + 1; }
   const tomorrow = addDays(localDate(), 1);
   const reminders = actor.permissions.has("appointments.reminders")
-    ? await q(`${APPT_SELECT} WHERE a.status='BOOKED' AND a.scheduled_start >= $1 AND a.scheduled_start < $2 AND a.reminder_at IS NULL ORDER BY a.scheduled_start`, [zonedToUtc(tomorrow), zonedToUtc(addDays(tomorrow, 1))])
+    ? await remindersDue()
     : [];
 
   return (
@@ -153,23 +155,34 @@ export default async function AppointmentsPage({ searchParams }: { searchParams:
             </ul>
           </Card>
           {actor.permissions.has("appointments.reminders") && (
-            <Card title={`Reminder calls – ${fmtDate(tomorrow)}`} icon={PhoneCall} subtitle="SMS not connected: record phone reminders here">
-              {reminders.length === 0 ? <p className="text-sm text-slate-500">All reminders recorded.</p> : (
+            <div id="reminders" className="scroll-mt-24">
+            <Card title={`Reminder calls – ${fmtDate(tomorrow)}`} icon={PhoneCall}
+              subtitle={reminders.length ? `${reminders.length} patient${reminders.length === 1 ? "" : "s"} booked for tomorrow still to call` : "Call every patient the day before their scan"}
+              actions={reminders.length ? <Badge className="bg-amber-50 text-amber-800 ring-amber-300">{reminders.length} due</Badge> : undefined}>
+              {reminders.length === 0 ? <p className="text-sm text-slate-500">All of tomorrow&apos;s patients have been reminded.</p> : (
                 <ul className="divide-y divide-slate-100">
-                  {reminders.slice(0, 12).map((r) => (
-                    <li key={r.id} className="py-2 text-xs">
+                  {reminders.map((r) => (
+                    <li key={r.id} className="py-2.5 text-xs">
                       <div className="flex justify-between gap-2"><Link href={`/appointments/${r.id}`} className="link">{r.full_name}</Link><span className="tabular-nums">{fmtTime(r.scheduled_start)}</span></div>
-                      <div className="text-slate-500">{r.phone ?? "No phone"} · {r.exam_name}</div>
-                      <ActionForm action={reminderAction} className="mt-1 flex gap-1">
+                      <div className="text-slate-500">{r.exam_name}</div>
+                      {r.phone ? (
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          <a href={telHref(r.phone)} className="btn-secondary btn-sm"><Phone className="h-3.5 w-3.5" />{r.phone}</a>
+                          <a href={whatsappHref(r.phone)} target="_blank" rel="noopener noreferrer" className="btn-secondary btn-sm" aria-label={`WhatsApp ${r.full_name}`}><MessageCircle className="h-3.5 w-3.5" />WhatsApp</a>
+                          <Link href={`/appointments/${r.id}/instructions`} className="btn-ghost btn-sm">Instructions</Link>
+                        </div>
+                      ) : <div className="mt-1 text-red-700">No phone number recorded</div>}
+                      <ActionForm action={reminderAction} className="mt-1.5 flex gap-1">
                         <input type="hidden" name="id" value={r.id} />
-                        <input name="note" className="input py-1 text-xs" placeholder="Outcome e.g. confirmed" aria-label="Reminder outcome" />
-                        <SubmitButton className="btn-secondary btn-sm" pendingText="…">Log</SubmitButton>
+                        <input name="note" className="input py-1 text-xs" placeholder="Outcome e.g. confirmed, no answer" aria-label={`Reminder outcome for ${r.full_name}`} />
+                        <SubmitButton className="btn-secondary btn-sm whitespace-nowrap" pendingText="…">Log call</SubmitButton>
                       </ActionForm>
                     </li>
                   ))}
                 </ul>
               )}
             </Card>
+            </div>
           )}
         </div>
       </div>
