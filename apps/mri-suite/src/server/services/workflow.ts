@@ -92,6 +92,8 @@ export type AppointmentInput = z.input<typeof apptSchema>;
 
 async function checkSlot(db: Db, opts: { scannerId: string; patientId: string; start: Date; end: Date; excludeId?: string; radiographerId?: string | null; priority: string; date: string }) {
   const settings = await getSettings(db);
+  if (opts.start.getTime() < Date.now() - 30 * 60000)
+    throw new DomainError("This date and time has already passed. Choose today (from now) or a future date.");
   const scanner = await one(`SELECT * FROM scanners WHERE id = $1`, [opts.scannerId], db);
   if (!scanner || !scanner.is_active) throw new DomainError("Selected scanner is not active.");
   if (opts.priority === "ROUTINE") {

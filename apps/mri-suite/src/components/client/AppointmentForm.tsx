@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Search, UserPlus } from "lucide-react";
 import { ActionForm, SubmitButton } from "./forms";
 import type { ActionResult } from "@/server/action";
-import { ageFromDob } from "@/lib/time";
+import { ageFromDob, localDate } from "@/lib/time";
 import { composeInstructions, prepNote, lines, type InstructionBlock } from "@/lib/instructions";
 
 interface Opt { id: string; [k: string]: any }
@@ -175,7 +175,7 @@ export function AppointmentForm({ action, examTypes, scanners, radiographers, in
       <fieldset className="card card-pad grid gap-4 md:grid-cols-3">
         <legend className="section-title px-1">Scheduling</legend>
         <div><label className="label">Preferred date</label><input type="date" name="preferredDate" className="input" defaultValue={initial.preferredDate ?? ""} /></div>
-        <div><label className="label">Appointment date *</label><input type="date" name="date" className="input" required defaultValue={initial.date} /></div>
+        <div><label className="label">Appointment date *</label><input type="date" name="date" className="input" required min={isEdit ? undefined : localDate()} defaultValue={initial.date} /></div>
         <div><label className="label">Time *</label><input type="time" name="time" step={300} className="input" required defaultValue={initial.time} /></div>
         <div><label className="label">Duration (minutes)</label><input type="number" name="durationMin" min={5} max={240} className="input" value={duration} onChange={(e) => { setDurationTouched(true); setDuration(e.target.value); }} placeholder="Total of the examinations" /></div>
         <div><label className="label">Scanner *</label>
