@@ -102,3 +102,14 @@ export async function surveyStats(from: string, to: string): Promise<SurveyStats
     comments: rows.filter((r: any) => r.liked_most || r.improve).slice(0, 200).map((r: any) => ({ at: r.submitted_at, liked: r.liked_most, improve: r.improve, overall: r.overall_rating })),
   };
 }
+
+export interface SurveyResponseRow {
+  id: string; submitted_at: string; visit_date: string | null; patient_type: string | null; respondent: string | null; first_mri: boolean | null;
+  age_band: string | null; sex: string | null; answers: Record<string, number>; overall_rating: number | null; recommend: number | null;
+  liked_most: string | null; improve: string | null; source: string;
+}
+/** Individual (anonymous) responses in the period, newest first. */
+export async function listSurveyResponses(from: string, to: string, limit = 500): Promise<SurveyResponseRow[]> {
+  return q(`SELECT id, submitted_at, visit_date, patient_type, respondent, first_mri, age_band, sex, answers, overall_rating, recommend, liked_most, improve, source
+              FROM survey_responses WHERE submitted_at >= $1 AND submitted_at < $2 ORDER BY submitted_at DESC LIMIT $3`, [zonedToUtc(from), zonedToUtc(to), limit]);
+}
