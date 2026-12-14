@@ -2,7 +2,7 @@
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { randomBytes, createHash } from "node:crypto";
-import { q, one, tx } from "@/lib/db";
+import { q, one, tx, type Db } from "@/lib/db";
 import { PERMISSIONS } from "@/lib/rbac";
 import { type Actor, assertCan } from "../actor";
 import { audit } from "../audit";
@@ -29,6 +29,11 @@ export async function saveUser(actor: Actor, id: string | null, input: z.input<t
   if (id === actor.userId && !d.isActive) throw new DomainError("You cannot deactivate your own account.");
   return tx(async (db) => {
     try {
+      // Clinical accounts need a staff profile so they appear in the radiographer / nurse lists (bookings, scanning, rota).
+      if (!d.staffId) {
+        const cur = id ? await one(`SELECT staff_id FROM users WHERE id=$1`, [id], db) : null;
+        d.staffId = cur?.staff_id ?? await ensureStaffProfile(db, actor, d.roleId, d.fullName, d.username, d.email);
+      }
       if (id) {
         const cur = await one(`SELECT * FROM users WHERE id=$1 FOR UPDATE`, [id], db);
         if (!cur) throw new NotFoundError("User");
@@ -52,6 +57,19 @@ export async function saveUser(actor: Actor, id: string | null, input: z.input<t
       throw e;
     }
   });
+}
+
+const CLINICAL_ROLES = ["RADIOGRAPHER", "NURSE", "SUPERVISOR", "MR_SAFETY"];
+/** Creates a staff profile for a clinical user account that has none. Returns its id, or null for non-clinical roles. */
+async function ensureStaffProfile(db: Db, actor: Actor, roleId: string, fullName: string, username: string, email: string | null): Promise<string | null> {
+  const role = await one(`SELECT code, name FROM roles WHERE id=$1`, [roleId], db);
+  if (!role || !CLINICAL_ROLES.includes(role.code)) return null;
+  const base = `TBH-${username.toUpperCase()}`;
+  const taken = await one(`SELECT 1 FROM staff WHERE staff_no=$1`, [base], db);
+  const row = await one(`INSERT INTO staff (hospital_id, staff_no, full_name, designation, email) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+    [actor.hospitalId, taken ? `${base}-${Date.now().toString(36).toUpperCase()}` : base, fullName, role.name, email], db);
+  await audit(db, actor, "staff.create", "staff", row!.id, { fromUser: username });
+  return row!.id;
 }
 
 /** Administrator-issued one-time reset link (no email integration yet – link is shown to the admin to hand over securely). */
