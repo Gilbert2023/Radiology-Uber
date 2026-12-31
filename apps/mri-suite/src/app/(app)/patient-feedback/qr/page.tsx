@@ -26,11 +26,14 @@ export default async function SurveyQr() {
       </div>
       <section className="mx-auto max-w-xl rounded-2xl border-2 border-brand-900 bg-white p-8 text-center print:max-w-none print:border-0 print:p-0" aria-label="Printable poster">
         <div className="flex justify-center"><HospitalLogo size="lg" /></div>
-        <h2 className="mt-6 text-3xl font-extrabold text-brand-900">How was your MRI scan?</h2>
-        <p className="mt-2 text-lg text-slate-700">Scan the code with your phone camera and tell us in 3 minutes.</p>
+        <p className="mt-6 text-xs font-semibold uppercase tracking-widest text-accent-700">Patient Experience Survey</p>
+        <h2 className="mt-2 text-3xl font-extrabold leading-tight text-brand-900">How was your MRI experience with us today?</h2>
+        <p className="mx-auto mt-3 max-w-md text-base text-slate-700">Your feedback helps us deliver safer, more comfortable care. Point your phone camera at the code to share your views.</p>
         <div className="mx-auto mt-6 w-64 max-w-full sm:w-72 [&>svg]:h-auto [&>svg]:w-full" role="img" aria-label="QR code for the MRI patient satisfaction survey" dangerouslySetInnerHTML={{ __html: svg }} />
-        <p className="mt-4 break-all text-sm font-semibold text-slate-700">{url}</p>
-        <p className="mt-4 text-sm text-slate-600">Anonymous · No account needed · Thank you for helping us improve</p>
+        <p className="mt-4 text-xs text-slate-500">Or visit</p>
+        <p className="break-all text-sm font-semibold text-slate-700">{url}</p>
+        <p className="mt-4 text-sm text-slate-600">Takes about 3 minutes · Completely anonymous · No sign-in required</p>
+        <p className="mt-3 text-sm font-medium italic text-brand-900">Thank you for choosing The Bank Hospital.</p>
         <p className="mt-2 text-xs uppercase tracking-widest text-accent-700">Radiology Department · MRI Unit</p>
       </section>
     </div>
