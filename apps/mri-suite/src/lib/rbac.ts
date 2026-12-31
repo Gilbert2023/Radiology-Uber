@@ -117,6 +117,16 @@ export const ROLES: Record<string, { name: string; description: string; permissi
     description: "Executive dashboards and authorised operational reports (aggregate data).",
     permissions: ["dashboard.executive", "analytics.view", "reports.export", "incidents.report", "staff.view", "maintenance.view", "qc.view", "cleaning.view", "feedback.view", "feedback.share", "forms.view"],
   },
+  RADIOLOGY_MANAGER: {
+    name: "Radiology Manager",
+    description: "Departmental management: dashboards, reports, staffing, incidents, quality and documents. No clinical record editing.",
+    permissions: [
+      "dashboard.executive", "dashboard.command", "analytics.view", "reports.export", "appointments.view", "appointments.audit",
+      "feedback.view", "feedback.share", "forms.view", "forms.manage", "staff.view", "staff.manage", "roster.manage", "leave.approve",
+      "incidents.report", "incidents.view", "incidents.manage", "qc.view", "maintenance.view", "cleaning.view",
+      "protocols.view", "contrast.view", "pacs.view", "admin.audit",
+    ],
+  },
   SYSADMIN: {
     name: "System Administrator",
     description: "Technical configuration, user accounts, roles and permissions. No clinical access by default.",

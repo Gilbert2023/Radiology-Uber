@@ -175,10 +175,11 @@ export async function seed({ referenceOnly = false, quiet = false, today = local
       ["TBH-MRI-010", "Nana Yeboah", "Receptionist", "RECEPTIONIST", null],
       ["TBH-MRI-011", "Dr. Kojo Amankwah", "MR Safety Officer (MRSO)", "MR_SAFETY", "Allied Health Professions Council (Ghana)"],
       ["TBH-ADM-001", "Comfort Adjei", "Head of Clinical Services", "MANAGEMENT", null],
+      ["TBH-MRI-012", "Kwabena Owusu", "Radiology Manager", "RADIOLOGY_MANAGER", "Allied Health Professions Council (Ghana)"],
       ["TBH-ICT-001", "Samuel Tetteh", "Systems Administrator", "SYSADMIN", null],
     ] as const;
     const staff: Record<string, string> = {};
-    const usernames: Record<string, string> = { SUPERVISOR: "supervisor", MR_SAFETY: "mrso", MANAGEMENT: "manager", SYSADMIN: "admin" };
+    const usernames: Record<string, string> = { SUPERVISOR: "supervisor", MR_SAFETY: "mrso", MANAGEMENT: "manager", RADIOLOGY_MANAGER: "radmanager", SYSADMIN: "admin" };
     const pwHash = await bcrypt.hash(DEMO_PASSWORD, 12);
     const counters: Record<string, number> = {};
     const users: Record<string, string> = {};

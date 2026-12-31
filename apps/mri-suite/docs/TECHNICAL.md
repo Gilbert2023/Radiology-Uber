@@ -97,7 +97,8 @@ Booking: routine bookings within operating hours; scanner and patient overlap pr
 Fine-grained permissions (`src/lib/rbac.ts`) are seeded into the database and editable under
 Administration → Roles & Permissions (changes audited; the SysAdmin role cannot remove its own
 admin rights). Default roles: MRI Supervisor, MRI Radiographer, MRI Nurse, Receptionist,
-Hospital Management (aggregate analytics only, no patient identifiers), System Administrator
+Hospital Management (aggregate analytics only, no patient identifiers), Radiology Manager
+(departmental management, no clinical record editing), System Administrator
 (no clinical access), Authorised MR Safety Personnel. **There is no radiologist role.**
 
 ## 6. Security & privacy
