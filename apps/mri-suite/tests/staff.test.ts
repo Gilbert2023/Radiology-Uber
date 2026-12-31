@@ -27,3 +27,9 @@ test("appointments cannot be booked in the past", async () => {
   await assert.rejects(wf.createAppointment(rec, { patientId: p.id, examTypeId: ex.id, scannerId: sc.id, date: addDays(localDate(), -1), time: "10:00",
     clinicalIndication: "Test", referringDoctor: "Dr T", referringDepartment: "Neuro", priority: "ROUTINE", patientType: "OUTPATIENT", contrast: false } as any), /already passed/);
 });
+
+test("Radiology Manager role can manage the department but not edit clinical records", async () => {
+  const m = await actor("radmanager");
+  for (const p of ["dashboard.executive", "reports.export", "incidents.manage", "roster.manage", "forms.manage", "admin.audit"]) assert.ok(m.permissions.has(p), p);
+  for (const p of ["patients.manage", "appointments.manage", "screening.record", "safety.clear", "scanning.perform", "contrast.administer", "admin.users"]) assert.ok(!m.permissions.has(p), p);
+});

@@ -54,6 +54,12 @@ duty roster, staff records, incident investigation and closure.
 ## Hospital Management
 Executive Dashboard, analytics and report exports with aggregate data only (no patient identifiers).
 
+## Radiology Manager
+Executive Dashboard and Command Centre, analytics and report exports, appointment calendar and audit trail,
+staff records, duty roster and leave approval, incident investigation and closure, MRI documents & forms
+(add and edit), survey results, read-only QC, maintenance, cleaning, protocols, contrast and PACS, and the
+audit log. Cannot edit patient records, book appointments, screen, clear, scan or give contrast.
+
 ## System Administrator
 User accounts (create, deactivate, unlock, revoke sessions, issue one-time reset links), roles &
 permissions, system settings (operating hours, thresholds, scanners, examination types,
